@@ -1,6 +1,6 @@
 // The words of each world, as real HTML over the canvas: one panel per world, and the gauge that
 // shows where you are and warps to any world.
-import { REST, panelOpacity, wrap } from './camera.ts'
+import { REST, panelOpacity, wrap, type Aim } from './camera.ts'
 import type { World } from './worlds.ts'
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = '') {
@@ -10,7 +10,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e
 }
 
-/** Builds the panels and gauge; returns the per-frame update for scroll position u. */
+/** Builds the panels and gauge; returns their per-frame update and where each world's portal should sit. */
 export function createPanels(host: HTMLElement, gauge: HTMLElement, worlds: World[], go: (world: number) => void) {
   const n = worlds.length
   const pad = (i: number) => String(i).padStart(2, '0')
@@ -56,7 +56,19 @@ export function createPanels(host: HTMLElement, gauge: HTMLElement, worlds: Worl
   const shown = worlds.map(() => -1)
   let current = -1
 
-  return function update(u: number) {
+  /** For each world, the centre of the largest part of the screen its panel leaves free, in NDC. */
+  function aims(): Aim[] {
+    const vw = innerWidth, vh = innerHeight
+    return panels.map((p) => {
+      const b = p.getBoundingClientRect()
+      const [x0, y0, x1, y1] = [
+        [0, 0, vw, b.top], [0, b.bottom, vw, vh], [0, 0, b.left, vh], [b.right, 0, vw, vh],
+      ].sort((m, n) => Math.max(0, n[2] - n[0]) * Math.max(0, n[3] - n[1]) - Math.max(0, m[2] - m[0]) * Math.max(0, m[3] - m[1]))[0]
+      return { x: (x0 + x1) / vw - 1, y: 1 - (y0 + y1) / vh }
+    })
+  }
+
+  function update(u: number) {
     const k = Math.floor(u), f = u - k, i = wrap(k, n)
     for (let j = 0; j < n; j++) {
       const o = j === i ? Math.round(panelOpacity(f) * 1000) / 1000 : 0
@@ -74,4 +86,5 @@ export function createPanels(host: HTMLElement, gauge: HTMLElement, worlds: Worl
       current = i
     }
   }
+  return { update, aims }
 }

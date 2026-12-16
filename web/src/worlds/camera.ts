@@ -19,13 +19,15 @@ export interface Vec { x: number; y: number; z: number }
 export interface Frame extends Vec { s: number }
 /** A rectangle on a plate in uv (0..1 across, 0..1 down): top-left corner and size. */
 export interface Rect { x: number; y: number; w: number; h: number }
+/** A point on screen in normalised device coordinates (-1..1, y up). */
+export interface Aim { x: number; y: number }
 
 /** A world's portal and dive, measured for one screen aspect ratio. */
 export interface Geom {
   x: number; y: number // portal centre
   a: number; b: number // portal half-width and half-height
   zp: number // portal depth
-  sy: number // height of the start camera
+  sx: number; sy: number // start camera position
   dh: number // camera distance from the portal plane at the handoff
   near: number // depth of the nearest plate
   zoom: number // log-scale travelled from the start view to the handoff
@@ -33,10 +35,11 @@ export interface Geom {
 
 export const wrap = (i: number, n: number) => ((i % n) + n) % n
 
-/** On tall screens the start view sits lower, lifting the portal above the text panel (in view heights). */
-const lift = (aspect: number) => Math.min(Math.max((1 - aspect) * 0.3, 0), 0.16)
+const AIM_REACH = 0.5 // furthest the start view may move a portal from where it naturally sits, in NDC
+const steer = (to: number | undefined, from: number) => (to === undefined ? from : Math.min(Math.max(to, from - AIM_REACH), from + AIM_REACH))
 
-export function geometry(w: World, aspect: number): Geom {
+/** `aim` frames the start view so the portal sits there on screen, clear of the text panel. */
+export function geometry(w: World, aspect: number, aim?: Aim): Geom {
   const p = w.portal
   const pw = plateWidth(p.z), ph = plateHeight(p.z)
   const a = p.hw * pw, b = p.hh * ph
@@ -46,8 +49,10 @@ export function geometry(w: World, aspect: number): Geom {
     : Math.min((a - 0.3 * p.r * pw) / (TAN * aspect), (b - 0.3 * p.r * pw) / TAN)
   const dh = 0.98 * fit // a hair inside the opening, clear of its anti-aliased edge
   const near = Math.min(...w.layers.map((l) => l.z))
-  const sy = -2 * lift(aspect) * TAN * p.z
-  return { x: (p.cx - 0.5) * pw, y: (0.5 - p.cy) * ph, a, b, zp: p.z, sy, dh, near, zoom: Math.log(p.z / dh) }
+  const x = (p.cx - 0.5) * pw, y = (0.5 - p.cy) * ph
+  const vx = p.z * TAN * aspect, vy = p.z * TAN // half the start view, at the portal's depth
+  const sx = x - steer(aim?.x, x / vx) * vx, sy = y - steer(aim?.y, y / vy) * vy
+  return { x, y, a, b, zp: p.z, sx, sy, dh, near, zoom: Math.log(p.z / dh) }
 }
 
 /**
@@ -59,7 +64,7 @@ export function cameraAt(g: Geom, t: number, lookX: number, lookY: number, out: 
   const dist = g.zp * Math.pow(g.dh / g.zp, t)
   const k = (g.zp - dist) / (g.zp - g.dh)
   const reach = g.near * Math.pow(g.dh / g.near, t)
-  out.x = g.x * k + lookX * reach
+  out.x = g.sx + (g.x - g.sx) * k + lookX * reach
   out.y = g.sy + (g.y - g.sy) * k + lookY * reach
   out.z = dist - g.zp
   return out
@@ -71,7 +76,7 @@ export function cameraAt(g: Geom, t: number, lookX: number, lookY: number, out: 
  */
 export function nest(parent: Frame, g: Geom, next: Geom, out: Frame): Frame {
   const s = g.dh / next.near
-  out.x = parent.x + parent.s * g.x
+  out.x = parent.x + parent.s * (g.x - s * next.sx)
   out.y = parent.y + parent.s * (g.y - s * next.sy)
   out.z = parent.z + parent.s * (g.dh - g.zp)
   out.s = parent.s * s
@@ -87,8 +92,8 @@ const ORIGIN: Frame = { x: 0, y: 0, z: 0, s: 1 }
  */
 export function visibleRect(geoms: Geom[], j: number, z: number, aspect: number): Rect {
   const n = geoms.length, g = geoms[j]
-  let x1 = TAN * aspect * z + LOOK * g.near, y1 = g.sy + TAN * z + LOOK * g.near
-  let x0 = -x1, y0 = 2 * g.sy - y1
+  let x1 = g.sx + TAN * aspect * z + LOOK * g.near, y1 = g.sy + TAN * z + LOOK * g.near
+  let x0 = 2 * g.sx - x1, y0 = 2 * g.sy - y1
   const parent = geoms[wrap(j - 1, n)]
   const ax = (parent.a * g.near) / parent.dh, ay = (parent.b * g.near) / parent.dh // the opening, in this world's units
   const c: Vec = { x: 0, y: 0, z: 0 }

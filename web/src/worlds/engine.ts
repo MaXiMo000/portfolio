@@ -3,7 +3,7 @@
 // until the hole is smaller than a pixel. A frame depends on the scroll position and nothing else.
 import {
   LOOK, PLATE_ASPECT, SPAN_Y, TAN, cameraAt, diveProgress, geometry, lookWeight, nest, plateHeight,
-  plateWidth, visibleRect, wrap, type Frame, type Geom, type Rect, type Vec,
+  plateWidth, visibleRect, wrap, type Aim, type Frame, type Geom, type Rect, type Vec,
 } from './camera.ts'
 import { paintTexture } from './textures.ts'
 import type { Painter, Portal, Theme, World } from './worlds.ts'
@@ -96,8 +96,11 @@ interface Plate { z: number; w: number; h: number; paint: Painter; textures: Tex
 interface Scene { plates: Plate[]; portal: number; mask: Quad }
 
 interface Engine {
-  /** The canvas changed size, in device pixels. Textures keep their old layout until rebuild(). */
-  resize(width: number, height: number): void
+  /**
+   * The canvas changed size (device pixels) or the panels moved; `aims` places each world's portal
+   * on screen at its start view. Textures keep their old layout until rebuild().
+   */
+  resize(width: number, height: number, aims?: Aim[]): void
   /** Repaints the current theme's textures for the current size; the other theme follows via step(). */
   rebuild(): void
   /** Draws scroll position u (in worlds; whole numbers are world starts). */
@@ -329,11 +332,11 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   }
 
   return {
-    resize(w, h) {
+    resize(w, h, aims) {
       width = w
       height = h
       aspect = w / h
-      geoms = worlds.map((wd) => geometry(wd, aspect))
+      geoms = worlds.map((wd, i) => geometry(wd, aspect, aims?.[i]))
       gl.viewport(0, 0, w, h)
     },
     rebuild() {

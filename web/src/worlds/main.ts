@@ -29,7 +29,7 @@ const scroll = createScroll(reduced, () => {
   hint.classList.add('gone')
   wake()
 })
-const updatePanels = createPanels(document.querySelector('#panels')!, document.querySelector('#gauge')!, WORLDS, (j) => {
+const panels = createPanels(document.querySelector('#panels')!, document.querySelector('#gauge')!, WORLDS, (j) => {
   // Warp forwards through the worlds in between.
   const k = Math.floor(scroll.target - REST + 1e-6)
   scroll.go(REST + k + wrap(j - wrap(k, WORLDS.length), WORLDS.length))
@@ -61,7 +61,7 @@ function tick(now: number) {
   }
   const start = performance.now()
   engine!.render(scroll.pos, look.x, look.y, fade * fade * (3 - 2 * fade))
-  updatePanels(scroll.pos)
+  panels.update(scroll.pos)
   if (reduced) {
     const world = Math.floor(scroll.pos)
     if (world !== shownWorld) canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' })
@@ -87,13 +87,13 @@ function tick(now: number) {
 if (!engine) root.classList.add('flat') // no WebGL2: the panels become a plain page
 else {
   let built = false, rebuildTimer = 0
-  new ResizeObserver(([entry]) => {
+  const observer = new ResizeObserver(([entry]) => {
     const dpr = Math.min(devicePixelRatio, MAX_DPR)
     const w = Math.max(1, Math.round(entry.contentRect.width * dpr)), h = Math.max(1, Math.round(entry.contentRect.height * dpr))
     if (w === canvas.width && h === canvas.height && built) return
     canvas.width = w
     canvas.height = h
-    engine.resize(w, h)
+    engine.resize(w, h, panels.aims())
     clearTimeout(rebuildTimer)
     if (!built) {
       engine.rebuild()
@@ -103,7 +103,9 @@ else {
       rebuildTimer = window.setTimeout(() => { engine.rebuild(); wake() }, 200)
     }
     wake()
-  }).observe(canvas)
+  })
+  // Panels are measured to frame each portal, so wait for their real font sizes.
+  document.fonts.ready.then(() => observer.observe(canvas))
 
   addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' || reduced) return
