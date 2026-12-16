@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Worlds Within · Ritish Saini</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <main id="panels"></main>
+    <nav id="gauge" aria-label="Worlds"></nav>
+    <button id="theme" type="button" aria-label="Switch theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" /></svg>
+    </button>
+    <p id="hint" aria-hidden="true">Scroll to dive</p>
+    <script type="module" src="/src/worlds/main.ts"></script>
+  </body>
+</html>
