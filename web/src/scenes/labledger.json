@@ -121,7 +121,21 @@
       ]
      }
     ]
-   }
+   },
+   "clips": [
+    {
+     "rect": [
+      0.526497,
+      0.443805,
+      0.063899,
+      0.106636
+     ],
+     "src": {
+      "day": "day/laptop.mp4",
+      "night": "night/laptop.mp4"
+     }
+    }
+   ]
   },
   {
    "name": "flask",

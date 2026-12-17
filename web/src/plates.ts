@@ -4,7 +4,8 @@
 import type { Span } from './camera.ts'
 import type { Layer, Portal, Theme } from './worlds.ts'
 
-interface Image { src: string; rect: [number, number, number, number] }
+type Box = [number, number, number, number] // x, y, width, height in plate uv
+interface Image { src: string; rect: Box }
 export interface Manifest {
   portal: Portal
   layers: {
@@ -13,16 +14,38 @@ export interface Manifest {
     span: [number, number]
     depth: { src: string; near: number; far: number; inverse?: boolean } | null
     images: Partial<Record<Theme, Image[]>>
+    clips?: { rect: Box; src: Partial<Record<Theme, string>> }[]
   }[]
 }
 
 const bitmaps = new Map<string, ImageBitmap>()
+const early = new Map<string, Promise<Blob>>() // plates fetched before the first load() asks for them
 
-/** Fetches and decodes an image; depth maps are data, so they skip colour management. */
-async function fetchBitmap(url: string, data = false) {
+// Every plate ships as WebP and as a smaller AVIF; the AVIF is used wherever it decodes.
+let avif = false
+// A 1×1 AVIF with alpha, as the plates have.
+const PROBE = 'AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAAXBtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAADRpbG9jAAAAAERAAAIAAQAAAAABlAABAAAAAAAAAB4AAgAAAAABsgABAAAAAAAAABAAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABhdjAxAAAAABVpbmZlAgAAAAACAABhdjAxAAAAAA5waXRtAAAAAAABAAAAr2lwcnAAAACKaXBjbwAAAAxhdjFDgSACAAAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQAcAAAAAA5waXhpAAAAAAEIAAAAOGF1eEMAAAAAdXJuOm1wZWc6bXBlZ0I6Y2ljcDpzeXN0ZW1zOmF1eGlsaWFyeTphbHBoYQAAAAAdaXBtYQAAAAAAAAACAAEDgQIDAAIEhAIFhgAAABppcmVmAAAAAAAAAA5hdXhsAAIAAQABAAAANm1kYXQSAAoHOAAG0BDQaTIRGUJjBMAANAAAAJBAyRxhQr4SAAoEGAAOVTIGGAAAARAP'
+
+/** Picks the plates' format; call once, before any plate loads. */
+export async function pickFormat() {
+  try {
+    const bytes = Uint8Array.from(atob(PROBE), (c) => c.charCodeAt(0))
+    ;(await createImageBitmap(new Blob([bytes], { type: 'image/avif' }))).close()
+    avif = true
+  } catch {
+    avif = false
+  }
+}
+
+async function download(url: string) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`${url}: ${response.status}`)
-  const blob = await response.blob()
+  return response.blob()
+}
+
+/** Fetches (or takes the early fetch of) and decodes an image; depth maps are data, so they skip colour management. */
+async function fetchBitmap(url: string, data = false) {
+  const blob = await (early.get(url) ?? download(url))
   return createImageBitmap(blob, data ? { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } : {})
 }
 
@@ -40,7 +63,7 @@ async function fetchAll(urls: string[], data = false) {
 
 /** A world's layers and portal from its manifest. A theme that is not rendered yet borrows the other's images. */
 export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Portal } {
-  const url = (src: string) => `/worlds/${id}/${src}`
+  const url = (src: string) => `/worlds/${id}/${avif ? src.replace(/\.webp$/, '.avif') : src}`
   const layers = m.layers.map((l): Layer => {
     const pick = (theme: Theme) => l.images[theme] ?? l.images.night ?? l.images.day ?? []
     return {
@@ -48,6 +71,7 @@ export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Porta
       span: l.span as Span,
       depth: l.depth ? { url: url(l.depth.src), near: l.depth.near, far: l.depth.far, inverse: l.depth.inverse } : undefined,
       images: (theme) => pick(theme).map((i) => url(i.src)),
+      clips: l.clips?.map(({ rect: [x, y, w, h], src }) => ({ rect: { x, y, w, h }, src: { day: src.day && url(src.day), night: src.night && url(src.night) } })),
       density(r, theme) {
         let best = 0
         for (const im of pick(theme)) {
@@ -77,7 +101,20 @@ const urlsOf = (layers: Layer[], theme: Theme) => layers.flatMap((l) => l.images
 
 /** Decodes what these layers draw for a theme. */
 export async function load(layers: Layer[], theme: Theme) {
-  await fetchAll(urlsOf(layers, theme))
+  try {
+    await fetchAll(urlsOf(layers, theme))
+  } finally {
+    early.clear() // early fetches serve the first load only; a failed one is fetched afresh on the retry
+  }
+}
+
+/** Starts fetching what these layers draw for a theme now, for the first load() to take. */
+export function preload(layers: Layer[], theme: Theme) {
+  for (const u of urlsOf(layers, theme)) {
+    const blob = download(u)
+    blob.catch(() => {}) // a failure surfaces when load() takes it
+    early.set(u, blob)
+  }
 }
 
 /** Lets go of what these layers draw for a theme, once it is painted. */

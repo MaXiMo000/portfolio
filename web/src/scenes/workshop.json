@@ -88,7 +88,21 @@
       ]
      }
     ]
-   }
+   },
+   "clips": [
+    {
+     "rect": [
+      0.611533,
+      0.452018,
+      0.110015,
+      0.12719
+     ],
+     "src": {
+      "day": "day/projection.mp4",
+      "night": "night/projection.mp4"
+     }
+    }
+   ]
   },
   {
    "name": "loupe",

@@ -6,6 +6,7 @@
 export interface Lens {
   center: [number, number] // where the dive heads, in uv (0..1, y up)
   streak: number // zoom blur length, as a share of each pixel's distance from the centre
+  taps: number // samples along it
   fringe: number // colour fringing, as a share of each pixel's distance from the centre
   bloom: number // strength of the glow added around bright light
   threshold: number // brightness (0..1) where the glow starts
@@ -80,6 +81,7 @@ uniform sampler2D u_scene;
 uniform sampler2D u_bloom;
 uniform vec2 u_center;
 uniform float u_streak;
+uniform int u_taps;
 uniform float u_fringe;
 uniform float u_glow;
 uniform float u_vignette;
@@ -109,8 +111,8 @@ void main() {
   if (u_streak > 1e-4) {
     vec3 sum = vec3(0.0);
     float weight = 0.0;
-    for (int i = 0; i < 12; i++) {
-      float k = float(i) / 11.0, w = 1.0 - 0.6 * k;
+    for (int i = 0; i < u_taps; i++) {
+      float k = float(i) / float(u_taps - 1), w = 1.0 - 0.6 * k;
       sum += fringed(d, 1.0 - u_streak * k) * w;
       weight += w;
     }
@@ -192,7 +194,7 @@ export function createPost(gl: WebGL2RenderingContext): Post {
       loc = {}
       down = program(DOWN, ['src', 'texel', 'threshold'], 'down.')
       up = program(UP, ['src', 'texel'], 'up.')
-      lens = program(LENS, ['scene', 'bloom', 'center', 'streak', 'fringe', 'glow', 'vignette', 'grain', 'seed', 'reveal', 'exposure', 'aspect'], 'lens.')
+      lens = program(LENS, ['scene', 'bloom', 'center', 'streak', 'taps', 'fringe', 'glow', 'vignette', 'grain', 'seed', 'reveal', 'exposure', 'aspect'], 'lens.')
       gl.useProgram(lens)
       gl.uniform1i(loc['lens.scene'], 0)
       gl.uniform1i(loc['lens.bloom'], 1)
@@ -248,6 +250,7 @@ export function createPost(gl: WebGL2RenderingContext): Post {
       gl.bindTexture(gl.TEXTURE_2D, levels[0].tex)
       gl.uniform2f(loc['lens.center'], l.center[0], l.center[1])
       gl.uniform1f(loc['lens.streak'], l.streak)
+      gl.uniform1i(loc['lens.taps'], l.taps)
       gl.uniform1f(loc['lens.fringe'], l.fringe)
       gl.uniform1f(loc['lens.glow'], l.bloom)
       gl.uniform1f(loc['lens.vignette'], l.vignette)
