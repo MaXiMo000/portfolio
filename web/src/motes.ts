@@ -36,6 +36,7 @@ export interface MoteView {
   aspect: number // the screen's width over its height
   pointer: [number, number] // in NDC
   push: number // 0..1: how strongly the pointer parts the motes
+  step: number // draws every step-th mote
 }
 
 const KINDS: MoteKind[] = ['drift', 'rise', 'fall', 'glow', 'bubble']
@@ -224,15 +225,15 @@ export function createMotes(gl: WebGL2RenderingContext, worlds: World[]) {
       return lo
     },
 
-    /** Draws world i's motes from..to (in depth order), fading from the previous theme's colours. */
+    /** Draws every v.step-th of world i's motes from..to (in depth order), fading from the previous theme's colours. */
     draw(i: number, from: number, to: number, v: MoteView, theme: Theme, previous: Theme) {
       if (to <= from) return
-      const m = worlds[i].motes
+      const m = worlds[i].motes, stride = STRIDE * 4 * v.step
       gl.useProgram(prog)
       gl.bindVertexArray(vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[i])
-      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, STRIDE * 4, from * STRIDE * 4)
-      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, STRIDE * 4, from * STRIDE * 4 + 16)
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, from * STRIDE * 4)
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, from * STRIDE * 4 + 16)
       gl.uniform3f(loc.org, v.org[0], v.org[1], v.org[2])
       gl.uniform1f(loc.s, v.s)
       gl.uniform2f(loc.f, v.f[0], v.f[1])
@@ -250,7 +251,7 @@ export function createMotes(gl: WebGL2RenderingContext, worlds: World[]) {
       gl.uniform3f(loc.pointer, v.pointer[0], v.pointer[1], v.push)
       setColors('a', colors[i][theme])
       setColors('b', colors[i][previous])
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, to - from)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.ceil((to - from) / v.step))
     },
   }
 }

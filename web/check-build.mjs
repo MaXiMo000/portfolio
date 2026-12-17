@@ -6,7 +6,7 @@
  * Everything is asserted against the built html, so it also proves the page is readable with no
  * JavaScript, and against the built files, so no world ships with a missing plate.
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const DIST = 'dist'
@@ -33,6 +33,8 @@ for (const f of scenes) {
   for (const l of m.layers) {
     const files = [...Object.values(l.images).flat().map((i) => i.src), ...(l.depth ? [l.depth.src] : []), ...(l.clips ?? []).flatMap((c) => Object.values(c.src))]
     for (const src of files) ok(`${id}: ${src} shipped`, existsSync(join(DIST, 'worlds', id, src)))
+    // browsers that decode AVIF ask for it in place of every WebP (plates.ts)
+    for (const src of files.filter((f) => f.endsWith('.webp'))) ok(`${id}: ${src} has its AVIF`, existsSync(join(DIST, 'worlds', id, src.replace(/\.webp$/, '.avif'))))
   }
   ok(`${id}: portal on a real layer`, m.layers[m.portal.layer] !== undefined)
   // a portal that lists sharper crops must ship them, or its rim blurs as the dive closes in
@@ -41,6 +43,19 @@ for (const f of scenes) {
     if (m.portal.detail?.length) ok(`${id}: ${theme} portal has its sharper crops`, list.length > 1)
   }
 }
+
+// Every case study shows its project's screens, each described, all shipped, and light enough to open quickly.
+const stories = panels.filter((p) => p.includes('class="story"'))
+stories.forEach((p, i) => {
+  const shots = [...p.matchAll(/<img src="([^"]+)" alt="([^"]*)"/g)]
+  ok(`case study ${i + 1} shows screens`, shots.length > 0)
+  const files = [...shots.map((m) => m[1]), ...[...p.matchAll(/srcset="([^"]+)"/g)].map((m) => m[1])]
+  for (const f of files) ok(`${f} shipped`, existsSync(join(DIST, f)))
+  for (const [, src, alt] of shots) ok(`${src} has alt text`, alt.trim().length > 0)
+  const bytes = files.filter((f) => existsSync(join(DIST, f))).reduce((n, f) => n + statSync(join(DIST, f)).size, 0)
+  ok(`case study ${i + 1} screens within 300 KB (${Math.round(bytes / 1024)} KB)`, bytes <= 300 * 1024)
+})
+ok('every case study is checked', stories.length === 8)
 
 // Every project must be reachable.
 const DESTINATIONS = [

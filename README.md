@@ -27,7 +27,9 @@ Each world has a day and a night version; the button in the corner switches betw
 Each world is built and lit in Blender and rendered with Cycles from one camera into a few depth
 layers (plates) with transparency, for day and for night, plus a small depth map per layer and
 sharper crops around the portal. `src/scenes/<world>.json` describes them; the images live in
-`public/worlds/<world>/`.
+`public/worlds/<world>/`. Every plate ships as WebP and as a smaller AVIF, encoded from the WebP at
+the lowest quality that stays visually the same; browsers that decode AVIF get it, the rest get
+WebP. Depth maps are 8-bit grayscale PNG.
 
 The screens in the worlds play short loops of the real apps (gameplay filmed from Snazzlebop's TV,
 LabLedger's results, playhead's timeline on the workshop projector). Each loop is relit in
@@ -51,8 +53,9 @@ blur and slight colour fringing that grow with the dive's speed, a vignette and 
 are scrubbed by the scroll too: titles rise in letter by letter as a world arrives and fly past as
 the dive begins, and mid-dive the next world's name flies at you.
 
-Every project has a case study (the problem, how it works, its numbers and stack), opened from its
-panel over its world, with every figure taken from the project's own repository. Hovering a portal
+Every project has a case study (its screens, the problem, how it works, its numbers and stack),
+opened from its panel over its world, with every figure and screen taken from the project's own
+repository. The screens load only once a case study opens. Hovering a portal
 draws the camera a little way in, and a click goes through it; passing through at speed floods the
 frame with light. The index in the
 corner lists every world; day and night spread from the toggle as a widening circle. An optional
@@ -60,9 +63,16 @@ soundscape, generated in the browser with no audio files, gives each world a cho
 into the next on a dive, with wind that rises with the dive's speed.
 
 Only the world on screen and its neighbours hold textures, at full or reduced sharpness; images are
-decoded while their textures are painted, then let go. A theme switch paints the new theme first,
+decoded while their textures are painted, then let go. The first world's plates are fetched as soon
+as the code starts, alongside the depth maps. A theme switch paints the new theme first,
 crossfades, then frees the old one. A world's loops play only while it is drawn near the camera,
 pause when out of sight and let go of their video with its textures.
+
+On a screen that cannot keep up, the canvas first drops to one pixel per CSS pixel; if frames are
+still slow, the lens turns lighter (no bloom, a zoom blur with half the samples, half the motes).
+After 30 seconds without input the motes, grain and breathing camera glide to a hold and the frame
+loop stops, saving battery; any input brings them back. With reduced motion the worlds hold still,
+the view steps from world to world, and the theme crossfades.
 
 ## Project layout
 
@@ -92,6 +102,7 @@ web/
     scenes/           one manifest per world
   public/
     worlds/           the rendered plates and screen loops, by world
+    case/             each case study's screens (WebP, or animated SVG terminal demos), by world
     fonts/            self-hosted woff2
   tests/              geometry and living-layer tests (node --test)
 ```

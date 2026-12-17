@@ -34,6 +34,7 @@ const CLIP_FEATHER = 3 // loops fade into their still over this many of their pi
 const LENS = { day: { bloom: 0.22, threshold: 0.82, vignette: 0.18, grain: 0.03 }, night: { bloom: 0.7, threshold: 0.6, vignette: 0.32, grain: 0.045 } }
 const STREAK = 0.014 // zoom blur per unit of zoom speed (log-scale per second)
 const MAX_STREAK = 0.12
+const STREAK_TAPS = 12 // samples along the zoom blur
 // Passing through a portal at speed, light floods in: within this much scroll of a handoff, at full
 // strength from this zoom speed up.
 const THRESHOLD = 0.045, THRESHOLD_SPEED = 2.5
@@ -200,14 +201,15 @@ export interface Engine {
 /** What moves a frame besides the scroll position. */
 export interface Effects {
   time: number // seconds, for the motes and grain; hold it still for a still frame
-  live: boolean // loops play; off for a still frame, or where motion is not welcome
+  live: boolean // loops play; when off, a started loop holds its frame and an unstarted one stays the still
   velocity: number // scroll speed, in worlds per second, for the zoom blur
   reveal: number // the opening iris: 0 dark, 1 fully open
   grain: boolean
+  light: boolean // for a GPU that cannot keep up: no glow, a cheaper zoom blur and half the motes
   pointer: [number, number] // in NDC, for the motes to part around
   push: number // 0..1: how strongly the pointer parts them
 }
-const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false, pointer: [0, 0], push: 0, live: false }
+const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false, light: false, pointer: [0, 0], push: 0, live: false }
 
 export interface PortalOnScreen { x: number; y: number; rx: number; ry: number; ellipse: boolean }
 
@@ -452,12 +454,12 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   const cam: View = { x: 0, y: 0, z: 0, u: 0, v: 0 }
   const moteView: MoteView = {
     org: [0, 0, 0], s: 1, f: [1, 1], shift: [0, 0], focus: 1, blur: 0, px: 1, time: 0, mix: 0, life: 1,
-    center: [0, 0], streak: 0, aspect: 1, pointer: [0, 0], push: 0,
+    center: [0, 0], streak: 0, aspect: 1, pointer: [0, 0], push: 0, step: 1,
   }
   const onScreen: PortalOnScreen = { x: 0, y: 0, rx: 0, ry: 0, ellipse: false }
   let dive = 0, lastSpeed = 0 // the root world's dive progress, and how fast it zooms
   let live = false, now = 0 // whether loops play this frame, and its time (performance.now())
-  const lens = { center: [0.5, 0.5] as [number, number], streak: 0, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1, exposure: 1 }
+  const lens = { center: [0.5, 0.5] as [number, number], streak: 0, taps: STREAK_TAPS, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1, exposure: 1 }
   const frames: Frame[] = Array.from({ length: MAX_DEPTH + 1 }, () => ({ x: 0, y: 0, z: 0, s: 1 }))
   const xf = { sx: 0, sy: 0, ox: 0, oy: 0, w: 0 }
 
@@ -541,9 +543,9 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   function drawClips(p: Plate, mode: number, alpha: number) {
     for (const c of p.clips) {
       c.seen = now
-      const v = c.video[active] ?? startClip(c, active)
+      const v = c.video[active] ?? (live ? startClip(c, active) : null)
       if (!v) continue
-      if (v.paused) v.play().catch(() => {}) // refused (a phone saving power, say): the still stays
+      if (live && v.paused) v.play().catch(() => {}) // refused (a phone saving power, say): the still stays
       upload(c, active, v)
       const old = c.video[previous]
       if (fade > 0 && old) upload(c, previous, old)
@@ -621,7 +623,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     const sc = scenes[i], g = geoms[i], portal = sc.plates[sc.portal], next = wrap(i + 1, n), hole = worlds[i].portal
     if (!enter(F, sc.far)) return
     setHole(i)
-    const clips = live && depth <= MOTE_DEPTH
+    const clips = depth <= MOTE_DEPTH
     const holeDist = cam.z - (F.z - F.s * g.zp)
     // until the next world is painted, the portal stays shut and shows its own render (a lit screen, say)
     const open = depth < MAX_DEPTH && holeDist > 0 && (F.s * Math.max(g.a, g.b) * height) / (2 * vt * holeDist) > 0.5
@@ -703,6 +705,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     v.pointer[0] = fx.pointer[0]
     v.pointer[1] = fx.pointer[1]
     v.push = fx.push
+    v.step = fx.light ? 2 : 1
 
     post.begin()
     gl.useProgram(prog)
@@ -719,7 +722,8 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     lens.fringe = 0.0012 + 0.1 * lens.streak
     const h = Math.min(f, 1 - f) / THRESHOLD, flood = Math.exp(-h * h) * Math.min(1, speed / THRESHOLD_SPEED) // the same either side of a handoff
     lens.exposure = 1 + 0.18 * flood
-    lens.bloom = mix(LENS.day.bloom, LENS.night.bloom, night) + 0.7 * flood
+    lens.bloom = fx.light ? 0 : mix(LENS.day.bloom, LENS.night.bloom, night) + 0.7 * flood
+    lens.taps = fx.light ? STREAK_TAPS / 2 : STREAK_TAPS
     lens.threshold = mix(LENS.day.threshold, LENS.night.threshold, night) - 0.25 * flood
     lens.vignette = mix(LENS.day.vignette, LENS.night.vignette, night)
     lens.grain = fx.grain ? mix(LENS.day.grain, LENS.night.grain, night) : 0
