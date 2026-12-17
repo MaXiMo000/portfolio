@@ -83,6 +83,8 @@ npm run dev --prefix web
 
 ## Configuration
 
+Set these in the build environment; `.env.example` lists them.
+
 | Variable | Effect |
 |---|---|
 | `SITE_URL` | the public origin used for canonical, og:url, og:image, robots.txt and sitemap.xml (default `https://ritishsaini.tech`) |
