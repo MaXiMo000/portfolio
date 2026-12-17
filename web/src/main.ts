@@ -1,6 +1,6 @@
 // Worlds Within: one endless zoom through the work. Wires the canvas, scroll, panels, cursor and
-// theme together and runs the frame loop: always while motion is welcome (the motes drift, the
-// camera breathes), otherwise only while something on screen is changing.
+// theme together and runs the frame loop: while motion is welcome and someone is there (the motes
+// drift, the camera breathes), otherwise only while something on screen is changing.
 import './styles.css'
 import { REST, wrap } from './camera.ts'
 import { createCursor } from './cursor.ts'
@@ -8,7 +8,7 @@ import { createEngine, type Effects, type Engine } from './engine.ts'
 import { createScroll } from './input.ts'
 import { createMenu } from './menu.ts'
 import { createPanels } from './panels.ts'
-import { loadDepths } from './plates.ts'
+import { loadDepths, pickFormat, preload } from './plates.ts'
 import { createResidency } from './residency.ts'
 import { createSound } from './sound.ts'
 import { createStories } from './story.ts'
@@ -18,7 +18,8 @@ const THEME_FADE = 0.3 // seconds
 const REVEAL = 1.8 // seconds for the first view to open
 const READY_LATEST = 12000 // ms: show whatever is painted by then, even if the network is slow
 const PEEK = 0.04 // how far a hovered portal draws the camera in, in worlds of scroll
-const SLOW = 1 / 40 // frames slower than this on average, in seconds, make the canvas less dense
+const SLOW = 1 / 40 // frames slower than this on average, in seconds, make the canvas less dense, then the lens lighter
+const IDLE = 30000 // ms without input before the worlds slow to a hold, to save battery
 
 const root = document.documentElement
 const canvas = document.querySelector<HTMLCanvasElement>('#stage')!
@@ -38,6 +39,8 @@ showTheme()
 // Without WebGL2, or if the worlds fail to load, the panels stay a plain page (see below).
 let engine: Engine | null = null
 try {
+  await pickFormat()
+  if ('WebGL2RenderingContext' in window) preload(WORLDS[0].layers, theme) // the first world loads alongside the code and depth maps
   await loadDepths(WORLDS.flatMap((w) => w.layers))
   engine = createEngine(canvas, WORLDS, theme, () => { residency?.relayout(); wake() }) // a lost GPU context came back
 } catch {
@@ -46,7 +49,7 @@ try {
 const residency = engine && createResidency(engine, WORLDS, theme, () => wake())
 const scroll = engine && createScroll(reduced, () => {
   hint.classList.add('gone')
-  wake()
+  stir()
 })
 const go = (j: number) => { // warps forwards through the worlds in between
   const k = Math.floor(scroll!.target - REST + 1e-6)
@@ -68,8 +71,11 @@ const cursor = engine && !reduced && matchMedia('(pointer: fine)').matches ? cre
 
 let running = false, last = 0, fade = 0, shownWorld = 0, revealFrom = -1
 const clock0 = performance.now()
+// The worlds' own clock, in seconds, for the motes, the grain and the breathing camera: it runs at
+// `life` speed, which eases to 0 once no one has touched the page for IDLE and back up on input.
+let ambient = 0, life = reduced ? 0 : 1, stirred = clock0
 const look = { x: 0, y: 0, tx: 0, ty: 0 }
-const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, pointer: [0, 0], push: 0 }
+const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, light: false, pointer: [0, 0], push: 0 }
 let onStage = false, overPortal = false, peek = 0 // the mouse is over the scene, over the portal; how far it peeks in
 
 /** Whether a point (NDC) is inside the portal on screen, while its world rests. */
@@ -82,7 +88,13 @@ function inPortal(x: number, y: number) {
 const meter = debug ? Object.assign(document.body.appendChild(document.createElement('pre')), { className: 'meter' }) : null
 let frames = 0, slow = 0, meterAt = 0
 let density = Math.min(devicePixelRatio, 1.5) // canvas pixels per CSS pixel: denser costs fill without adding detail the plates have
-let pace = 0, paced = 0 // average frame time, and how many frames it has seen
+let pace = 0, paced = 0 // average frame time, and how many seconds of frames it has seen
+
+/** Someone is there: the worlds come (back) to life. */
+function stir() {
+  stirred = performance.now()
+  wake()
+}
 
 function wake() {
   if (running || !engine) return
@@ -95,7 +107,11 @@ function tick(now: number) {
   const raw = Math.max(now - last, 0) / 1000, dt = Math.min(raw, 0.05), sc = scroll! // the loop runs only with an engine, so with scroll
   last = now
   const time = (now - clock0) / 1000
-  let busy = sc.update(dt) || !reduced // where motion is welcome, the worlds are always alive
+  const alive = !reduced && now - stirred < IDLE ? 1 : 0
+  life += (alive - life) * (1 - Math.exp(-dt * 2))
+  if (Math.abs(alive - life) < 1e-3) life = alive
+  ambient += dt * life
+  let busy = sc.update(dt) || life > 0 // where motion is welcome, the worlds are alive while someone is there
   const ease = 1 - Math.exp(-dt * 3)
   look.x += (look.tx - look.x) * ease
   look.y += (look.ty - look.y) * ease
@@ -110,9 +126,9 @@ function tick(now: number) {
     busy = true
   }
   // the camera breathes, a slow drift on top of where the pointer steers it
-  const bx = reduced ? 0 : 0.34 * Math.sin(time * 0.23) + 0.16 * Math.sin(time * 0.61 + 1.3)
-  const by = reduced ? 0 : 0.28 * Math.sin(time * 0.19 + 0.7) + 0.12 * Math.sin(time * 0.53 + 2.1)
-  fx.time = reduced ? 0 : time
+  const bx = 0.34 * Math.sin(ambient * 0.23) + 0.16 * Math.sin(ambient * 0.61 + 1.3) // 0 with reduced motion, as ambient stays 0
+  const by = 0.28 * Math.sin(ambient * 0.19 + 0.7) + 0.12 * Math.sin(ambient * 0.53 + 2.1)
+  fx.time = ambient
   fx.velocity = sc.velocity
   const start = performance.now()
   // hovering a portal draws the camera a little way in, and a click goes through it
@@ -136,20 +152,24 @@ function tick(now: number) {
     if (world !== shownWorld) canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' })
     shownWorld = world
   }
-  // A screen that cannot keep up draws fewer pixels. Frames late because the page was in the
-  // background (over 0.1 s) say nothing about the screen, so they are left out.
-  if (raw < 0.1 && density > 1 && root.classList.contains('ready')) {
-    pace += (raw - pace) * 0.05
-    if (++paced > 120 && pace > SLOW) {
-      density = 1
-      fit()
+  // A screen that cannot keep up draws fewer pixels, then, if that is not enough, through a lighter
+  // lens with fewer motes. A frame counts as at most 0.1 s, so the one late frame after the page was
+  // in the background barely moves the average, while a screen that is always that slow still does.
+  if (!fx.light && root.classList.contains('ready')) {
+    pace += (Math.min(raw, 0.1) - pace) * 0.05
+    if ((paced += raw) > 2 && pace > SLOW) {
+      if (density > 1) {
+        density = 1
+        fit()
+      } else fx.light = true
+      pace = paced = 0
     }
   }
   if (meter) {
     frames++
     if (dt > 1 / 50) slow++
     if (now - meterAt > 500) {
-      meter.textContent = `${Math.round((frames * 1000) / (now - meterAt))} fps · ${(performance.now() - start).toFixed(1)} ms · ${slow} slow · ${engine!.memory().toFixed(0)} MB · ${density}x`
+      meter.textContent = `${Math.round((frames * 1000) / (now - meterAt))} fps · ${(performance.now() - start).toFixed(1)} ms · ${slow} slow · ${engine!.memory().toFixed(0)} MB · ${density}x${fx.light ? ' · light' : ''}${life < 1 ? ` · life ${life.toFixed(2)}` : ''}`
       frames = 0
       meterAt = now
     }
@@ -217,15 +237,17 @@ else {
     if (reduced) return
     look.tx = fx.pointer[0]
     look.ty = fx.pointer[1]
-    wake()
+    stir()
   }, { passive: true })
+  addEventListener('pointerdown', stir, { passive: true })
+  addEventListener('keydown', stir)
   document.documentElement.addEventListener('pointerleave', () => { onStage = false })
   canvas.addEventListener('click', (e) => { // a click or tap on the portal goes through it
     if (inPortal((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)) go(wrap(Math.floor(scroll!.pos) + 1, WORLDS.length))
   })
   document.addEventListener('visibilitychange', () => {
     sound.pause(document.hidden)
-    if (!document.hidden) wake()
+    if (!document.hidden) stir()
   })
 
   if (debug) Object.assign(window, { worlds: { engine, scroll } })

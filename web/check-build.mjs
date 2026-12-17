@@ -33,6 +33,8 @@ for (const f of scenes) {
   for (const l of m.layers) {
     const files = [...Object.values(l.images).flat().map((i) => i.src), ...(l.depth ? [l.depth.src] : [])]
     for (const src of files) ok(`${id}: ${src} shipped`, existsSync(join(DIST, 'worlds', id, src)))
+    // browsers that decode AVIF ask for it in place of every WebP (plates.ts)
+    for (const src of files.filter((f) => f.endsWith('.webp'))) ok(`${id}: ${src} has its AVIF`, existsSync(join(DIST, 'worlds', id, src.replace(/\.webp$/, '.avif'))))
   }
   ok(`${id}: portal on a real layer`, m.layers[m.portal.layer] !== undefined)
   // a portal that lists sharper crops must ship them, or its rim blurs as the dive closes in
