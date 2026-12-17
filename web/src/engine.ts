@@ -1,8 +1,9 @@
 // WebGL2 compositor for the worlds. Each plate is a textured quad. A world's portal is a hole cut in
 // its portal plate, and the next world is drawn through that hole under the stencil, recursively,
 // until the hole is smaller than a pixel. Motes float in each world's air, and the whole frame goes
-// to the screen through the lens (post.ts). A frame depends on the scroll position, the clock (for
-// the motes and grain) and the scroll speed (for the zoom blur), and nothing else.
+// to the screen through the lens (post.ts). Short muted loops play over parts of some plates (the
+// screens). A frame depends on the scroll position, the clock (for the motes, grain and loops) and
+// the scroll speed (for the zoom blur), and nothing else.
 import {
   LOOK, TAN, cameraAt, diveProgress, geometries, lookWeight, nest, plateHeight, plateWidth, smooth, viewTan, visibleRect, wrap, zoomRate,
   type Aim, type Frame, type Geom, type Rect, type Span, type View,
@@ -11,7 +12,7 @@ import { createMotes, type MoteView } from './motes.ts'
 import { depthImage } from './plates.ts'
 import { createPost } from './post.ts'
 import { paintTexture } from './textures.ts'
-import type { Layer, Painter, Portal, Theme, World } from './worlds.ts'
+import type { Clip as ClipSource, Layer, Painter, Portal, Theme, World } from './worlds.ts'
 
 const MAX_DEPTH = 6
 const BLEED = 0.25 // base quads run this share of a plate past each edge, filled by the texture's edge pixels
@@ -24,7 +25,11 @@ const NEAR = 1e-4 // nearest drawn depth, so geometry reaching past the camera i
 const BLUR_REST = 0.003
 const BLUR_DIVE = 0.012
 const MAX_BLUR = 4 // in mip levels
-const MOTE_DEPTH = 2 // motes are drawn this many portals deep; past that they are under a pixel
+const MOTE_DEPTH = 2 // motes and loops are drawn this many portals deep; past that they are under a pixel
+const CLIP_FPS = 30 // the loops' frame rate: a texture is uploaded once per frame of video, not per frame drawn
+const CLIP_FADE = 400 // ms a loop takes to fade in over its still once it plays
+const CLIP_IDLE = 1000 // ms a loop may go unseen before it pauses
+const CLIP_FEATHER = 3 // loops fade into their still over this many of their pixels (each carries a few of the plate's around its screen)
 // The lens, by day and by night: glow around light and the brightness where it starts, vignette, grain.
 const LENS = { day: { bloom: 0.22, threshold: 0.82, vignette: 0.18, grain: 0.03 }, night: { bloom: 0.7, threshold: 0.6, vignette: 0.32, grain: 0.045 } }
 const STREAK = 0.014 // zoom blur per unit of zoom speed (log-scale per second)
@@ -135,6 +140,19 @@ interface Texture {
   sharpness: number[] // by theme: the share of full detail it was painted at
   texels: number[]
 }
+/** A loop playing over part of a plate: a muted video per theme, uploaded as each new frame arrives. */
+interface Clip {
+  rect: Rect
+  quad: Quad
+  src: (string | undefined)[] // by theme
+  video: (HTMLVideoElement | null)[]
+  gl: (WebGLTexture | null)[]
+  frame: number[] // by theme: the video frame the texture holds, -1 before the first
+  since: number[] // by theme: when it began to show (performance.now()), -1 before
+  texels: number[]
+  feather: number // in texture uv
+  seen: number // when it was last drawn
+}
 interface Plate {
   z: number // nearest depth
   far: number // furthest depth
@@ -144,6 +162,7 @@ interface Plate {
   density?: Layer['density']
   paint: Painter
   textures: Texture[]
+  clips: Clip[]
 }
 interface Scene { plates: Plate[]; portal: number; mask: Quad; far: number }
 
@@ -182,6 +201,7 @@ export interface Engine {
 /** What moves a frame besides the scroll position. */
 export interface Effects {
   time: number // seconds, for the motes and grain; hold it still for a still frame
+  live: boolean // loops play; when off, a started loop holds its frame and an unstarted one stays the still
   velocity: number // scroll speed, in worlds per second, for the zoom blur
   reveal: number // the opening iris: 0 dark, 1 fully open
   grain: boolean
@@ -189,7 +209,7 @@ export interface Effects {
   pointer: [number, number] // in NDC, for the motes to part around
   push: number // 0..1: how strongly the pointer parts them
 }
-const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false, light: false, pointer: [0, 0], push: 0 }
+const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false, light: false, pointer: [0, 0], push: 0, live: false }
 
 export interface PortalOnScreen { x: number; y: number; rx: number; ry: number; ellipse: boolean }
 
@@ -218,6 +238,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
       density: l.density,
       paint: l.paint,
       textures: [],
+      clips: (l.clips ?? []).map(clipOf),
     }))
     const { cx, cy, hw, hh } = w.portal, m = 1.1 // the mask quad covers the opening and its soft edge
     return { plates, portal: w.portal.layer, mask: [cx - hw * m, cy - hh * m, cx + hw * m, cy + hh * m], far: Math.max(...plates.map((p) => p.far)) }
@@ -299,12 +320,18 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     gl.clearColor(0.043, 0.043, 0.063, 1)
     post.init()
     motes.init()
-    for (const sc of scenes) for (const p of sc.plates) for (const t of p.textures) { t.gl = [null, null]; t.shown = [null, null]; t.painted = [-1, -1]; t.sharpness = [0, 0]; t.texels = [0, 0] }
+    for (const sc of scenes) {
+      for (const p of sc.plates) {
+        for (const t of p.textures) { t.gl = [null, null]; t.shown = [null, null]; t.painted = [-1, -1]; t.sharpness = [0, 0]; t.texels = [0, 0] }
+        for (const c of p.clips) { c.gl = [null, null]; c.frame = [-1, -1]; c.texels = [0, 0] }
+      }
+    }
   }
   init()
 
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true })
   canvas.addEventListener('webglcontextrestored', () => { lost = false; version++; init(); restored() })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseClips(Infinity) })
 
   /** Decides which part of each plate every texture covers, and how sharp it must be, for this screen. */
   function layout() {
@@ -366,7 +393,61 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
         t.sharpness[th] = 0
         t.texels[th] = 0
       }
+      for (const c of p.clips) stopClip(c, th)
     }
+  }
+
+  /** Starts a plate's loop for a theme, in step with the other theme's if that plays. */
+  function startClip(c: Clip, th: number) {
+    const src = c.src[th]
+    if (!src) return null
+    const v = document.createElement('video')
+    v.defaultMuted = v.muted = v.loop = v.playsInline = true // muted as an attribute too, which inline autoplay checks
+    v.preload = 'auto'
+    v.src = src
+    const other = c.video[1 - th]
+    if (other) v.currentTime = other.currentTime
+    c.video[th] = v
+    return v
+  }
+
+  /** Lets go of a loop's video and texture for a theme. */
+  function stopClip(c: Clip, th: number) {
+    const v = c.video[th]
+    if (v) {
+      v.pause()
+      v.removeAttribute('src')
+      v.load() // drops the decoder and its buffers
+    }
+    gl.deleteTexture(c.gl[th])
+    c.video[th] = c.gl[th] = null
+    c.frame[th] = c.since[th] = -1
+    c.texels[th] = 0
+  }
+
+  /** Pauses every loop not drawn since `before` (performance.now()). */
+  function pauseClips(before: number) {
+    for (const sc of scenes) for (const p of sc.plates) for (const c of p.clips) {
+      if (c.seen < before) for (const v of c.video) if (v && !v.paused) v.pause()
+    }
+  }
+
+  /** Copies a loop's newest frame into its texture, once per new frame. */
+  function upload(c: Clip, th: number, v: HTMLVideoElement) {
+    const frame = Math.floor(v.currentTime * CLIP_FPS)
+    if (v.readyState < v.HAVE_CURRENT_DATA || frame === c.frame[th]) return
+    const tex = (c.gl[th] ??= gl.createTexture())
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v)
+    gl.generateMipmap(gl.TEXTURE_2D) // the focus blur reads coarser levels
+    if (c.frame[th] < 0) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    }
+    c.frame[th] = frame
+    c.texels[th] = v.videoWidth * v.videoHeight
+    c.feather = CLIP_FEATHER / Math.max(v.videoWidth, v.videoHeight)
   }
 
   // Per-frame state, reused so that drawing allocates nothing.
@@ -377,6 +458,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   }
   const onScreen: PortalOnScreen = { x: 0, y: 0, rx: 0, ry: 0, ellipse: false }
   let dive = 0, lastSpeed = 0 // the root world's dive progress, and how fast it zooms
+  let live = false, now = 0 // whether loops play this frame, and its time (performance.now())
   const lens = { center: [0.5, 0.5] as [number, number], streak: 0, taps: STREAK_TAPS, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1, exposure: 1 }
   const frames: Frame[] = Array.from({ length: MAX_DEPTH + 1 }, () => ({ x: 0, y: 0, z: 0, s: 1 }))
   const xf = { sx: 0, sy: 0, ox: 0, oy: 0, w: 0 }
@@ -457,7 +539,33 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     drawQuad(c.quad, mode, shaped)
   }
 
-  function drawPlate(p: Plate, F: Frame, mode: number, zFocus: number, alpha = 1) {
+  /** Draws a plate's loops over it, each once it has a frame (and, mid theme fade, the old theme's too). */
+  function drawClips(p: Plate, mode: number, alpha: number) {
+    for (const c of p.clips) {
+      c.seen = now
+      const v = c.video[active] ?? (live ? startClip(c, active) : null)
+      if (!v) continue
+      if (live && v.paused) v.play().catch(() => {}) // refused (a phone saving power, say): the still stays
+      upload(c, active, v)
+      const old = c.video[previous]
+      if (fade > 0 && old) upload(c, previous, old)
+      if (c.frame[active] < 0 || (fade > 0 && c.frame[previous] < 0)) continue
+      if (c.since[active] < 0) c.since[active] = now
+      gl.uniform4f(loc.tex, c.rect.x, c.rect.y, c.rect.w, c.rect.h)
+      gl.uniform4f(loc.skip, 0, 0, 0, 0)
+      gl.uniform1f(loc.feather, c.feather)
+      gl.uniform1f(loc.alpha, alpha * smooth(0, CLIP_FADE, now - c.since[active]))
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, c.gl[active])
+      if (fade > 0) {
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, c.gl[previous])
+      }
+      drawQuad(c.quad, mode, p.depth !== null)
+    }
+  }
+
+  function drawPlate(p: Plate, F: Frame, mode: number, zFocus: number, clips: boolean, alpha = 1) {
     if (!bindPlate(p, F)) return
     let first = 0 // skip coarser textures once a sharper one covers the screen (judged on its plane)
     if (p.textures.length > 1 && flat(p, F, zFocus)) {
@@ -475,6 +583,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
       } else gl.uniform4f(loc.skip, 0, 0, 0, 0)
       drawTexture(p.textures[k], mode, alpha, p.depth !== null)
     }
+    if (clips && p.textures[0]?.shown[active]) drawClips(p, mode, alpha)
   }
 
   /** Draws world i's motes from..to (they are in depth order) and returns `to`. */
@@ -514,6 +623,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     const sc = scenes[i], g = geoms[i], portal = sc.plates[sc.portal], next = wrap(i + 1, n), hole = worlds[i].portal
     if (!enter(F, sc.far)) return
     setHole(i)
+    const clips = depth <= MOTE_DEPTH
     const holeDist = cam.z - (F.z - F.s * g.zp)
     // until the next world is painted, the portal stays shut and shows its own render (a lit screen, say)
     const open = depth < MAX_DEPTH && holeDist > 0 && (F.s * Math.max(g.a, g.b) * height) / (2 * vt * holeDist) > 0.5
@@ -522,7 +632,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
 
     if (!covered) {
       gl.stencilFunc(gl.EQUAL, level, 0xff)
-      for (let j = 0; j < sc.portal; j++) drawPlate(sc.plates[j], F, 0, g.zp)
+      for (let j = 0; j < sc.portal; j++) drawPlate(sc.plates[j], F, 0, g.zp, clips)
       if (open && bindPlate(portal, F, g.zp)) {
         gl.colorMask(false, false, false, false)
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
@@ -537,13 +647,13 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
       setHole(i)
     }
     gl.stencilFunc(gl.LEQUAL, level, 0xff)
-    if (!covered) drawPlate(portal, F, open ? 1 : 0, g.zp)
+    if (!covered) drawPlate(portal, F, open ? 1 : 0, g.zp, clips)
     gl.uniform1f(loc.fade, 1)
     let drawn = 0 // motes are drawn far to near, each before the plates in front of it
     for (let j = sc.portal + 1; j < sc.plates.length; j++) {
       const p = sc.plates[j]
       drawn = drawMotes(i, F, depth, drawn, motes.behind(i, p.z))
-      if (cam.z - (F.z - F.s * p.far) > 0.15 * F.s * p.far) drawPlate(p, F, 0, p.z) // else every point of it has faded
+      if (cam.z - (F.z - F.s * p.far) > 0.15 * F.s * p.far) drawPlate(p, F, 0, p.z, clips) // else every point of it has faded
     }
     drawMotes(i, F, depth, drawn, motes.behind(i, 0))
     gl.uniform1f(loc.fade, 0)
@@ -567,6 +677,8 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   function render(u: number, lookX: number, lookY: number, fadeShare: number, fx: Effects) {
     if (lost) return
     fade = fadeShare
+    live = fx.live
+    now = performance.now()
     const k = Math.floor(u), f = u - k, i = wrap(k, n), g = geoms[i]
     const look = lookWeight(f) * LOOK
     const t = diveProgress(f, g), speed = Math.abs(fx.velocity) * zoomRate(f, g) // log-scale per second
@@ -605,6 +717,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     focus(i, t, speed)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
     drawWorld(i, frames[0], 0, 0)
+    pauseClips(live ? now - CLIP_IDLE : Infinity)
 
     lens.fringe = 0.0012 + 0.1 * lens.streak
     const h = Math.min(f, 1 - f) / THRESHOLD, flood = Math.exp(-h * h) * Math.min(1, speed / THRESHOLD_SPEED) // the same either side of a handoff
@@ -663,8 +776,20 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     },
     memory() {
       let texels = 0
-      for (const sc of scenes) for (const p of sc.plates) for (const t of p.textures) texels += t.texels[0] + t.texels[1]
+      for (const sc of scenes) {
+        for (const p of sc.plates) {
+          for (const t of p.textures) texels += t.texels[0] + t.texels[1]
+          for (const c of p.clips) texels += c.texels[0] + c.texels[1]
+        }
+      }
       return (texels * 4 * 4) / 3 / 1e6 // RGBA8, plus a third for mipmaps
     },
+  }
+}
+
+function clipOf({ rect, src }: ClipSource): Clip {
+  return {
+    rect, quad: [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h], src: THEME_NAMES.map((t) => src[t]),
+    video: [null, null], gl: [null, null], frame: [-1, -1], since: [-1, -1], texels: [0, 0], feather: 0, seen: -Infinity,
   }
 }

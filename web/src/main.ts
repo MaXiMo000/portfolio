@@ -75,7 +75,7 @@ const clock0 = performance.now()
 // `life` speed, which eases to 0 once no one has touched the page for IDLE and back up on input.
 let ambient = 0, life = reduced ? 0 : 1, stirred = clock0
 const look = { x: 0, y: 0, tx: 0, ty: 0 }
-const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, light: false, pointer: [0, 0], push: 0 }
+const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, light: false, pointer: [0, 0], push: 0, live: !reduced }
 let onStage = false, overPortal = false, peek = 0 // the mouse is over the scene, over the portal; how far it peeks in
 
 /** Whether a point (NDC) is inside the portal on screen, while its world rests. */
@@ -129,6 +129,7 @@ function tick(now: number) {
   const bx = 0.34 * Math.sin(ambient * 0.23) + 0.16 * Math.sin(ambient * 0.61 + 1.3) // 0 with reduced motion, as ambient stays 0
   const by = 0.28 * Math.sin(ambient * 0.19 + 0.7) + 0.12 * Math.sin(ambient * 0.53 + 2.1)
   fx.time = ambient
+  fx.live = life > 0 // the loops hold their frame once the worlds have stilled
   fx.velocity = sc.velocity
   const start = performance.now()
   // hovering a portal draws the camera a little way in, and a click goes through it

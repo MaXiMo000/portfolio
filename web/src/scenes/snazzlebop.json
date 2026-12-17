@@ -52,7 +52,33 @@
       ]
      }
     ]
-   }
+   },
+   "clips": [
+    {
+     "rect": [
+      0.414471,
+      0.321402,
+      0.171057,
+      0.197224
+     ],
+     "src": {
+      "day": "day/big_screen.mp4",
+      "night": "night/big_screen.mp4"
+     }
+    },
+    {
+     "rect": [
+      0.624684,
+      0.387509,
+      0.096716,
+      0.105186
+     ],
+     "src": {
+      "day": "day/next_game.mp4",
+      "night": "night/next_game.mp4"
+     }
+    }
+   ]
   },
   {
    "name": "podiums",
