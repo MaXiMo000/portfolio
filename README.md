@@ -43,8 +43,9 @@ blur and slight colour fringing that grow with the dive's speed, a vignette and 
 are scrubbed by the scroll too: titles rise in letter by letter as a world arrives and fly past as
 the dive begins, and mid-dive the next world's name flies at you.
 
-Every project has a case study (the problem, how it works, its numbers and stack), opened from its
-panel over its world, with every figure taken from the project's own repository. Hovering a portal
+Every project has a case study (its screens, the problem, how it works, its numbers and stack),
+opened from its panel over its world, with every figure and screen taken from the project's own
+repository. The screens load only once a case study opens. Hovering a portal
 draws the camera a little way in, and a click goes through it; passing through at speed floods the
 frame with light. The index in the
 corner lists every world; day and night spread from the toggle as a widening circle. An optional
@@ -83,6 +84,7 @@ web/
     scenes/           one manifest per world
   public/
     worlds/           the rendered plates, by world
+    case/             each case study's screens (WebP, or animated SVG terminal demos), by world
     fonts/            self-hosted woff2
   tests/              geometry and living-layer tests (node --test)
 ```

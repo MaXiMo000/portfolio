@@ -36,8 +36,12 @@ export interface Layer {
  */
 export interface Portal { layer: number; z: number; cx: number; cy: number; hw: number; hh: number; r: number; shape: 'rect' | 'ellipse'; detail?: number[] }
 
-/** A project's case study: the problem, how it works, its numbers and what it is built with. */
+/** A screen from a project's own repository, served from public/case/<world id>/; `still` stands in for an animation under reduced motion. */
+export interface Shot { src: string; alt: string; w: number; h: number; still?: string }
+
+/** A project's case study: its screens, the problem, how it works, its numbers and what it is built with. */
 export interface Story {
+  shots: Shot[]
   problem: string
   how: string[]
   stats: { value: string; label: string }[]
@@ -82,6 +86,11 @@ export const WORLDS: World[] = [
         '160 rooms and 1,440 live connections on one laptop core with no errors; taps answered in 4 ms at the median.',
       ],
       story: {
+        shots: [
+          { src: '/case/snazzlebop/tv.webp', w: 1138, h: 640, alt: 'The TV stage during Property Tycoon: the board, every player’s money, and the room code for joining from a phone' },
+          { src: '/case/snazzlebop/lobby.webp', w: 1024, h: 640, alt: 'The lobby: a five-letter room code and QR code for friends to join, and the games to pick from' },
+          { src: '/case/snazzlebop/split.webp', w: 1024, h: 640, alt: 'Split or Steal on a phone: the reveal, where two players split the pot and one steals it' },
+        ],
         problem: 'A party game show where friends are the contestants: one room code, no sign-up, the show on a TV and everyone playing from their phones, for 1 to 8 players plus an audience.',
         how: [
           'One Python process holds every room in memory. Each game is a pure class with the clock and randomness passed in, and phone moves run under the room’s lock.',
@@ -112,6 +121,10 @@ export const WORLDS: World[] = [
         'On simulated eight-hour nights it finds every planted breathing dip within three seconds.',
       ],
       story: {
+        shots: [
+          { src: '/case/sonar-sleep/tonight.webp', w: 296, h: 640, alt: 'The Tonight screen on a phone: a Begin night button, the wake alarm and a checklist before sleep' },
+          { src: '/case/sonar-sleep/breathe.webp', w: 296, h: 640, alt: 'The Breathe screen: guided breathing patterns, with an option to follow your real breathing with sonar' },
+        ],
         problem: 'A contact-free breathing monitor for general wellness: the phone’s own speaker sends inaudible sonar and measures chest movement overnight, with no wearable, no camera and no app store. It is not a medical device.',
         how: [
           'An AudioWorklet plays 18–22 kHz chirps; each microphone frame is mixed with the chirp and Fourier-transformed into range bins about 4.3 cm wide.',
@@ -142,6 +155,10 @@ export const WORLDS: World[] = [
         'Tested on two Node versions and in a real browser, with zero runtime dependencies.',
       ],
       story: {
+        shots: [
+          { src: '/case/petri/pool.webp', w: 1024, h: 640, alt: 'The rock pool with one creature’s field-guide card open: its species, generation and family history' },
+          { src: '/case/petri/landing.webp', w: 1219, h: 640, alt: 'The pool’s front page, crowded with creatures that visitors designed' },
+        ],
         problem: 'A shared online rock pool: anyone can design a sea creature, release it, and follow its family as it mutates and evolves alongside everyone else’s, live and around the clock.',
         how: [
           'One Node process runs the simulation around the clock and streams it as server-sent events: the whole pool on connect, then small shared updates.',
@@ -172,6 +189,10 @@ export const WORLDS: World[] = [
         'One access gate guards every patient route, and a route that skips it fails the build.',
       ],
       story: {
+        shots: [
+          { src: '/case/labledger/results.webp', w: 1024, h: 640, alt: 'The results page for a sample patient: each test under its standard name, its latest value against its range' },
+          { src: '/case/labledger/review.webp', w: 1024, h: 640, alt: 'The review queue: a creatinine result LabLedger would not accept alone, with ranked LOINC codes to confirm' },
+        ],
         problem: 'Lab results from different laboratories use different names and units, so one test’s history is scattered across PDFs. LabLedger reads the reports, maps every result to its standard LOINC code and charts it over time; anything uncertain goes to a person.',
         how: [
           'A six-stage cascade, from a confirmed alias through curated names and fuzzy matching to an LLM that may only pick from a numbered list of candidates.',
@@ -202,6 +223,9 @@ export const WORLDS: World[] = [
         '122 hand-written and 400 random queries must return exactly what SQLite returns, and a thousand random interleavings must each match a serial order.',
       ],
       story: {
+        shots: [
+          { src: '/case/arcanum/demo.webp', w: 960, h: 600, still: '/case/arcanum/demo-still.webp', alt: 'arcanum’s web demo: inserts split a B+tree leaf as you watch, then Pull the plug kills the engine mid-write and recovery replays the log' },
+        ],
         problem: 'Databases are black boxes to most people who use them. arcanum is a relational database written from scratch in pure Python, built so you can watch it work: every internal step is an event, streamed to a live view.',
         how: [
           'Its own pager, B+tree, SQL parser, cost-based optimizer, executor, write-ahead log and crash recovery, with no SQLite or Postgres underneath.',
@@ -232,6 +256,9 @@ export const WORLDS: World[] = [
         'Restored into the version its header claims, the published pagila dump has 140 failing statements; firedrill reads every one.',
       ],
       story: {
+        shots: [
+          { src: '/case/firedrill/demo.svg', w: 956, h: 664, alt: 'firedrill restoring a dump that was cut off mid-write and reporting ARCHIVE_TRUNCATED, which psql alone restores with exit 0' },
+        ],
         problem: 'A backup nobody has restored proves nothing. firedrill restores a PostgreSQL, MySQL or MariaDB backup into a throwaway, version-matched container and fails CI the day it stops being restorable.',
         how: [
           'It reads the server version from the dump itself, restores into a matching container, then checks structure, volume, meaning and integrity in turn.',
@@ -262,6 +289,10 @@ export const WORLDS: World[] = [
         'Integration tests, an outage drill, and browser tests that play every game in Chromium.',
       ],
       story: {
+        shots: [
+          { src: '/case/aninest/home.webp', w: 1024, h: 640, alt: 'AniNest’s home page: a featured title, today’s airing schedule and what is trending' },
+          { src: '/case/aninest/games.webp', w: 1024, h: 640, alt: 'The Game Zone: daily puzzles and streak games built from AniNest’s own data' },
+        ],
         problem: 'A home base for anime and manga fans: discover and track what you watch and read, write reviews, watch official free episodes, play games, and hear about new episodes and chapters. It leans on outside data services that go down.',
         how: [
           'No framework on either side: a Vite single-page app in plain JavaScript and an Express API on SQLite; only the server talks to outside services.',
@@ -292,6 +323,11 @@ export const WORLDS: World[] = [
         'The others each prove one thing: new security findings, silently stopped jobs, undeclared traffic, broken API contracts, an agent session replayed.',
       ],
       story: {
+        shots: [
+          { src: '/case/workshop/playhead.webp', w: 1024, h: 640, alt: 'playhead replaying an agent session: edits on a timeline, and one flagged because the file on disk is not what the agent said it wrote' },
+          { src: '/case/workshop/carabiner.svg', w: 956, h: 740, alt: 'carabiner scanning a repo, locking the existing findings as a baseline, then failing only on a new unpinned action' },
+          { src: '/case/workshop/escrow.svg', w: 804, h: 626, alt: 'escrow checking three jobs, then flagging a nightly backup that silently stopped pinging' },
+        ],
         problem: 'Software often reports success it cannot back up: a security control that never ran, a scheduled job that silently stopped, a device talking where it should not. These six tools check what systems claim, and keep the evidence.',
         how: [
           'In invariant and carabiner, a check that could not run is reported as unverified and fails the build; it never counts as a pass.',
