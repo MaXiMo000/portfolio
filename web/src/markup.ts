@@ -24,6 +24,17 @@ const ARROW = '<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true"><path d
 const linksHTML = (w: World) => w.panel.links.map((l) =>
   `<a href="${escape(l.href)}" aria-label="${escape(`${l.label} · ${w.panel.title}`)}"><span>${escape(l.label)}</span>${ARROW}</a>`).join('')
 
+/**
+ * A case study's screens, in a strip that scrolls sideways. They load lazily, so nothing is fetched
+ * until the strip is on screen: in the case-study dialog, or on the plain page.
+ */
+function shotsHTML(s: Story, title: string) {
+  return `<div class="shots" role="region" aria-label="${escape(`Screens of ${title}`)}" tabindex="0">` + s.shots.map((p) => {
+    const img = `<img src="${p.src}" alt="${escape(p.alt)}" width="${p.w}" height="${p.h}" loading="lazy" decoding="async">`
+    return p.still ? `<picture><source media="(prefers-reduced-motion: reduce)" srcset="${p.still}">${img}</picture>` : img
+  }).join('') + `</div>`
+}
+
 /** A case study's body: in its panel for readers without JavaScript, and in the case-study dialog. */
 export function storyHTML(s: Story) {
   const list = (items: string[]) => items.map((x) => `<li>${escape(x)}</li>`).join('')
@@ -42,7 +53,7 @@ export function caseHTML(worlds: World[], i: number, prev: number, next: number)
   return `<article class="case" style="--accent:${w.color}">`
     + `<header class="case-head"><p class="case-kicker">${pad(i + 1)} / ${pad(worlds.length)} · Case study</p><button class="close" type="button">Close</button></header>`
     + `<div class="case-grid"><div class="case-intro"><h2 id="case-title">${escape(w.panel.title)}</h2>`
-    + `<p class="line">${escape(w.panel.line)}</p><p class="links">${linksHTML(w)}</p></div>${storyHTML(w.panel.story!)}</div>`
+    + `<p class="line">${escape(w.panel.line)}</p><p class="links">${linksHTML(w)}</p>${shotsHTML(w.panel.story!, w.panel.title)}</div>${storyHTML(w.panel.story!)}</div>`
     + `<footer class="case-foot"><button type="button" data-world="${prev}"><span aria-hidden="true">←</span> ${escape(worlds[prev].panel.title)}</button>`
     + `<button type="button" data-world="${next}">${escape(worlds[next].panel.title)} <span aria-hidden="true">→</span></button></footer></article>`
 }
@@ -56,7 +67,7 @@ export function panelsHTML(worlds: World[]) {
       : ''
     const more = w.panel.story ? `<button class="more" type="button" data-story="${i}">Case study</button>` : ''
     const links = w.panel.links.length || more ? `<p class="links" style="${at(0.5)}">${more}${linksHTML(w)}</p>` : ''
-    const story = w.panel.story ? `<div class="story">${storyHTML(w.panel.story)}</div>` : ''
+    const story = w.panel.story ? `<div class="story">${shotsHTML(w.panel.story, w.panel.title)}${storyHTML(w.panel.story)}</div>` : ''
     return `<section class="panel" style="--accent:${w.color}" data-n="${pad(i + 1)}" aria-labelledby="world-${w.id}">`
       + `<p class="kicker"><span class="count">${pad(i + 1)} / ${pad(worlds.length)}</span>`
       // the place name decodes on arrival (panels.ts); screen readers get it whole
