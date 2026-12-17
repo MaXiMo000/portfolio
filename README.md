@@ -27,7 +27,9 @@ Each world has a day and a night version; the button in the corner switches betw
 Each world is built and lit in Blender and rendered with Cycles from one camera into a few depth
 layers (plates) with transparency, for day and for night, plus a small depth map per layer and
 sharper crops around the portal. `src/scenes/<world>.json` describes them; the images live in
-`public/worlds/<world>/`.
+`public/worlds/<world>/`. Every plate ships as WebP and as a smaller AVIF, encoded from the WebP at
+the lowest quality that stays visually the same; browsers that decode AVIF get it, the rest get
+WebP. Depth maps are 8-bit grayscale PNG.
 
 In the browser a small WebGL2 engine (no libraries) draws each plate as a mesh shaped by its depth
 map, so moving the camera gives real parallax. A world's portal is a hole in its plate; the next
@@ -52,8 +54,15 @@ soundscape, generated in the browser with no audio files, gives each world a cho
 into the next on a dive, with wind that rises with the dive's speed.
 
 Only the world on screen and its neighbours hold textures, at full or reduced sharpness; images are
-decoded while their textures are painted, then let go. A theme switch paints the new theme first,
+decoded while their textures are painted, then let go. The first world's plates are fetched as soon
+as the code starts, alongside the depth maps. A theme switch paints the new theme first,
 crossfades, then frees the old one.
+
+On a screen that cannot keep up, the canvas first drops to one pixel per CSS pixel; if frames are
+still slow, the lens turns lighter (no bloom, a zoom blur with half the samples, half the motes).
+After 30 seconds without input the motes, grain and breathing camera glide to a hold and the frame
+loop stops, saving battery; any input brings them back. With reduced motion the worlds hold still,
+the view steps from world to world, and the theme crossfades.
 
 ## Project layout
 
