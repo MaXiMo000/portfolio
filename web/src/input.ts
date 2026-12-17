@@ -1,11 +1,12 @@
-// Scroll position, in worlds: whole numbers are world starts. Wheel, touch and keys move a target
-// that a critically damped spring follows; once input stops, the target settles on a world's
-// resting point, so a world is never left half-dived. With reduced motion, input steps a whole
-// world at a time and the view jumps.
+// Scroll position, in worlds: whole numbers are world starts. Wheel and touch scrub a target that a
+// critically damped spring follows, so the zoom glides with the hand and stops where it stops; near
+// a world's resting point it eases onto it, panel fully shown. Keys and the gauge move from rest to
+// rest. With reduced motion, input steps a whole world at a time and the view jumps.
 import { REST } from './camera.ts'
 
-const RATE = 6.5 // spring rate, 1/s
-const SETTLE = 0.2 // seconds without input before settling
+const RATE = 5.2 // spring rate, 1/s
+const SETTLE = 0.45 // seconds without input before easing onto a nearby resting point
+const SNAP = 0.16 // how near a resting point (in worlds) the view must stop to ease onto it
 const LEAD = 1.4 // furthest the target may run ahead of the view, in worlds
 const WHEEL = 1.6 // wheel travel per world, in screen heights
 const SWIPE = 1.1 // swipe travel per world, in screen heights
@@ -13,6 +14,8 @@ const SWIPE = 1.1 // swipe travel per world, in screen heights
 interface Scroll {
   pos: number
   target: number
+  /** How fast pos is moving, in worlds per second. */
+  velocity: number
   /** Advances the spring by dt seconds; false once everything has come to rest. */
   update(dt: number): boolean
   /** Moves to a resting point (a world's REST plus any whole number of worlds). */
@@ -20,19 +23,20 @@ interface Scroll {
 }
 
 export function createScroll(reduced: boolean, onInput: () => void): Scroll {
-  let vel = 0, quiet = 0, settled = true, dir = 1
+  let vel = 0, quiet = 0, settled = true
   let dragging = false, pointer = -1, lastY = 0, lastT = 0, swipeVel = 0, swiped = 0
   let wheelAt = -1e9, wheelSum = 0, wheelDone = false
 
   const s: Scroll = {
     pos: REST,
     target: REST,
+    velocity: 0,
     update(dt) {
       quiet += dt
       if (!settled && !dragging && quiet > SETTLE) {
-        settled = true // finish the move the visitor started, or fall back if they barely began it
-        const x = s.target - REST, k = Math.floor(x), r = x - k
-        s.target = REST + k + (dir > 0 ? (r > 0.35 ? 1 : 0) : r < 0.65 ? 0 : 1)
+        settled = true
+        const x = s.target - REST, k = Math.round(x)
+        if (Math.abs(x - k) < SNAP) s.target = REST + k
       }
       if (reduced) {
         const moved = s.pos !== s.target
@@ -44,15 +48,15 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
         vel += (RATE * RATE * (s.target - s.pos) - 2 * RATE * vel) * h
         s.pos += vel * h
       }
+      s.velocity = vel
       if (Math.abs(s.target - s.pos) < 1e-5 && Math.abs(vel) < 1e-4) {
         s.pos = s.target
-        vel = 0
+        s.velocity = vel = 0
         return !settled
       }
       return true
     },
     go(target) {
-      dir = target >= s.target ? 1 : -1
       s.target = target
       quiet = 0
       settled = true
@@ -63,7 +67,6 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
   function nudge(d: number) {
     if (!d) return
     s.target = Math.min(Math.max(s.target + d, s.pos - LEAD), s.pos + LEAD)
-    dir = d > 0 ? 1 : -1
     quiet = 0
     settled = false
     onInput()

@@ -1,6 +1,7 @@
 // The chain of worlds: each one's rendered plates (from its manifest), where its portal opens, and
 // what its panel says. The last world's portal leads back to the first.
 import type { Rect, Span } from './camera.ts'
+import type { Motes } from './motes.ts'
 import { scene, type Manifest } from './plates.ts'
 import deskScene from './scenes/desk.json' with { type: 'json' }
 import snazzlebopScene from './scenes/snazzlebop.json' with { type: 'json' }
@@ -37,13 +38,16 @@ export interface Portal { layer: number; z: number; cx: number; cy: number; hw: 
 
 interface Panel { title: string; line: string; proof: string[]; links: { label: string; href: string }[] }
 
-export interface World { id: string; color: string; layers: Layer[]; portal: Portal; panel: Panel }
+/** A world: its accent colour, where it is (a few words), its plates and portal, its motes and its panel. */
+export interface World { id: string; color: string; place: string; layers: Layer[]; portal: Portal; motes: Motes; panel: Panel }
 
 export const WORLDS: World[] = [
   {
     id: 'desk',
     color: '#d9932f',
+    place: 'At the desk',
     ...scene('desk', deskScene as Manifest),
+    motes: { kind: 'drift', count: 150, size: 0.0032, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#fff4dc90', '#ffe6b880'], night: ['#ffc878b0', '#ffe2b090', '#ff9f5a90'] } },
     panel: {
       title: 'Ritish Saini',
       line: 'I build systems that refuse to guess. Backend and AI engineer: Python, FastAPI, LLM systems.',
@@ -58,7 +62,9 @@ export const WORLDS: World[] = [
   {
     id: 'snazzlebop',
     color: '#ff6b2c',
+    place: 'On the game show stage',
     ...scene('snazzlebop', snazzlebopScene as Manifest),
+    motes: { kind: 'fall', count: 170, size: 0.0036, speed: 0.05, twinkle: 0.7, light: 0.9, colors: { day: ['#ffd166d0', '#ff6b2cc0', '#ff4fa3c0'], night: ['#ffd166e0', '#ff6b2cd0', '#7cf0ffd0'] } },
     panel: {
       title: 'Snazzlebop',
       line: 'A party game show where your friends are the contestants: 37 games, phones as controllers, the TV as the stage.',
@@ -72,7 +78,9 @@ export const WORLDS: World[] = [
   {
     id: 'sonar-sleep',
     color: '#6ff0c8',
+    place: 'In a bedroom at night',
     ...scene('sonar-sleep', sonarSleepScene as Manifest),
+    motes: { kind: 'drift', count: 110, size: 0.003, speed: 0, twinkle: 0.2, light: 0.9, colors: { day: ['#eef8ff70', '#ffffff60'], night: ['#7fe8ff90', '#b8f3ff70'] } },
     panel: {
       title: 'sonar-sleep',
       line: 'Tracks your breathing overnight with inaudible sound from your phone. No wearable, no camera.',
@@ -86,7 +94,9 @@ export const WORLDS: World[] = [
   {
     id: 'petri',
     color: '#7fc8a9',
+    place: 'Inside a living rock pool',
     ...scene('petri', petriScene as Manifest),
+    motes: { kind: 'bubble', count: 120, size: 0.006, speed: 0.07, twinkle: 0, light: 0.7, colors: { day: ['#e6fbff80', '#c9f1ff70'], night: ['#9ff6e090', '#7cc8ff80'] } },
     panel: {
       title: 'petri',
       line: 'A shared rock pool where creatures that visitors design breed, mutate and evolve, all on one server.',
@@ -100,7 +110,9 @@ export const WORLDS: World[] = [
   {
     id: 'labledger',
     color: '#e8913a',
+    place: 'On a lab bench',
     ...scene('labledger', labledgerScene as Manifest),
+    motes: { kind: 'drift', count: 120, size: 0.003, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#ffffff80', '#fff1d970'], night: ['#ffd9a890', '#ffffff70'] } },
     panel: {
       title: 'LabLedger',
       line: 'Reads lab reports from any laboratory, maps every result to its standard code and charts it over time.',
@@ -114,7 +126,9 @@ export const WORLDS: World[] = [
   {
     id: 'arcanum',
     color: '#8b7bff',
+    place: 'In the database vault',
     ...scene('arcanum', arcanumScene as Manifest),
+    motes: { kind: 'rise', count: 150, size: 0.0034, speed: 0.05, twinkle: 0.6, light: 1, colors: { day: ['#c9c0ffb0', '#ffffffa0'], night: ['#a99bffe0', '#d6ceffc0', '#7f6bffd0'] } },
     panel: {
       title: 'arcanum',
       line: 'A relational database written from scratch, with a live view of everything happening inside it.',
@@ -128,7 +142,9 @@ export const WORLDS: World[] = [
   {
     id: 'firedrill',
     color: '#86e9de',
+    place: 'At the restore drill',
     ...scene('firedrill', firedrillScene as Manifest),
+    motes: { kind: 'drift', count: 120, size: 0.003, speed: 0, twinkle: 0.3, light: 0.9, colors: { day: ['#ffffff80', '#dffaf690'], night: ['#86e9dea0', '#e6fffb80'] } },
     panel: {
       title: 'firedrill',
       line: 'Restores a database backup into a throwaway container and fails the build if it does not come back.',
@@ -142,7 +158,9 @@ export const WORLDS: World[] = [
   {
     id: 'aninest',
     color: '#ff2d78',
+    place: 'In the night market',
     ...scene('aninest', aninestScene as Manifest),
+    motes: { kind: 'glow', count: 140, size: 0.0035, speed: 0, twinkle: 0.5, light: 1, colors: { day: ['#fff1c990', '#ffd27a80'], night: ['#ff9d4de0', '#ffcf7ad0', '#ff4f8bd0'] } },
     panel: {
       title: 'AniNest',
       line: 'An anime and manga tracker that keeps answering when the services it depends on go down.',
@@ -156,7 +174,9 @@ export const WORLDS: World[] = [
   {
     id: 'workshop',
     color: '#3fb950',
+    place: 'In the workshop',
     ...scene('workshop', workshopScene as Manifest),
+    motes: { kind: 'drift', count: 140, size: 0.0032, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#fff4dc90', '#ffffff70'], night: ['#ffd59ab0', '#fff0d090'] } },
     panel: {
       title: 'The proof tools',
       line: 'Open-source tools that check what software actually did against what it claimed, and keep the evidence.',
@@ -177,7 +197,9 @@ export const WORLDS: World[] = [
   {
     id: 'home',
     color: '#f0b45a',
+    place: 'Home',
     ...scene('home', homeScene as Manifest),
+    motes: { kind: 'glow', count: 130, size: 0.0034, speed: 0, twinkle: 0.8, light: 1, colors: { day: ['#ffffff70', '#fff7c260'], night: ['#d9ff7ae0', '#fff27ad0'] } },
     panel: {
       title: 'Experience',
       line: 'Backend developer at Wizcommerce, April 2025 to September 2026: production APIs on a multi-tenant platform.',

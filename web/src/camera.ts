@@ -166,10 +166,12 @@ export function visibleRect(geoms: Geom[], j: number, z: number, span: Span, asp
 
 /** Where a world rests, its panel fully shown. */
 export const REST = 0.12
-const DWELL = 0.3 // scroll spent near the start view, while the panel reads
-const EDGE = 0.3 // zoom speed (log-scale per world of scroll) at both ends: the same for every world
+const DWELL = 0.2 // scroll spent drifting near the start view, while the panel reads
+// Zoom speed (log-scale per world of scroll) at both ends, the same for every world so speed carries
+// across each handoff. Close to the average dive, so the zoom answers every scroll from the start.
+const EDGE = 1.3
 
-/** Dive progress for scroll progress f: a slow drift while the panel reads, then the dive. */
+/** Dive progress for scroll progress f: a steady drift while the panel reads, then the dive. */
 export function diveProgress(f: number, g: Geom): number {
   const m = Math.min(EDGE / g.zoom, 0.9) // slope in t per unit f at both ends, so speed carries across the handoff
   if (f <= DWELL) return m * f
@@ -178,7 +180,14 @@ export function diveProgress(f: number, g: Geom): number {
   return p * (2 * s3 - 3 * s2 + 1) + v * (s3 - 2 * s2 + s) + (3 * s2 - 2 * s3) + v * (s3 - s2)
 }
 
-const smooth = (a: number, b: number, x: number) => {
+/** How fast the dive zooms at f, in log-scale per world of scroll. */
+export function zoomRate(f: number, g: Geom): number {
+  const h = 1e-3, a = Math.max(0, f - h), b = Math.min(1, f + h)
+  return (g.zoom * (diveProgress(b, g) - diveProgress(a, g))) / (b - a)
+}
+
+/** Smoothstep: 0 at or before a, 1 at or after b. */
+export const smooth = (a: number, b: number, x: number) => {
   const k = Math.min(Math.max((x - a) / (b - a), 0), 1)
   return k * k * (3 - 2 * k)
 }
@@ -186,5 +195,6 @@ const smooth = (a: number, b: number, x: number) => {
 /** How far the pointer may steer the camera: only while resting, and never at a handoff. */
 export const lookWeight = (f: number) => smooth(0, 0.08, f) * (1 - smooth(DWELL - 0.06, DWELL + 0.12, f))
 
-/** Panel visibility: in on arrival, out as the dive starts. */
-export const panelOpacity = (f: number) => smooth(0, 0.05, f) * (1 - smooth(0.2, 0.32, f))
+/** A panel's arrival (0 → 1 as its world comes in) and exit (0 → 1 as the dive starts). */
+export const panelIn = (f: number) => smooth(0, 0.1, f)
+export const panelOut = (f: number) => smooth(DWELL - 0.04, DWELL + 0.1, f)

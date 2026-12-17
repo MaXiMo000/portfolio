@@ -23,7 +23,7 @@
     <noscript>
       <style>
         html, body { overflow: auto; height: auto; }
-        #stage, #gauge, #hint, #theme { display: none; }
+        #stage, #gauge, #hint, #theme, #brand, #zoom, #intro { display: none; }
         #panels { display: grid; gap: 20px; padding: 40px 20px; justify-items: center; }
         .panel { position: static; opacity: 1; visibility: visible; transform: none; }
       </style>
@@ -33,10 +33,13 @@
     <canvas id="stage" aria-hidden="true"></canvas>
     <main id="panels"><!--panels--></main>
     <nav id="gauge" aria-label="Worlds"><!--gauge--></nav>
+    <button id="brand" type="button" aria-label="Ritish Saini, backend and AI engineer: back to the start"><span class="who">Ritish Saini</span><span class="role">Backend and AI engineer</span></button>
+    <p id="zoom" aria-hidden="true">×1.0</p>
     <button id="theme" type="button" aria-label="Switch theme">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" /></svg>
     </button>
     <p id="hint" aria-hidden="true">Scroll to dive</p>
+    <div id="intro" aria-hidden="true"><p class="name"><span>Ritish Saini</span></p><p class="count">000</p></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

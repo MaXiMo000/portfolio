@@ -32,9 +32,16 @@ sharper crops around the portal. `src/scenes/<world>.json` describes them; the i
 In the browser a small WebGL2 engine (no libraries) draws each plate as a mesh shaped by its depth
 map, so moving the camera gives real parallax. A world's portal is a hole in its plate; the next
 world is drawn through it under the stencil buffer, recursively, scaled so that when the opening
-fills the screen the next world's first frame is already there, pixel for pixel. Scroll drives a
+fills the screen the next world's first frame is already there, pixel for pixel. Scroll scrubs a
 dive that is constant in scale (log space), with focus blur by depth, and the start view of every
 world is framed so its portal sits clear of the text panel on every screen.
+
+Each world is alive: motes (dust, embers, bubbles, fireflies) float in its own 3D space, so they
+move with parallax, rush past on a dive and show through portals, and the camera breathes and
+follows the pointer. The frame goes to the screen through a lens pass: bloom around lights, a zoom
+blur and slight colour fringing that grow with the dive's speed, a vignette and film grain. Panels
+are scrubbed by the scroll too: titles rise in letter by letter as a world arrives and fly past as
+the dive begins.
 
 Only the world on screen and its neighbours hold textures, at full or reduced sharpness; images are
 decoded while their textures are painted, then let go. A theme switch paints the new theme first,
@@ -48,16 +55,19 @@ web/
   vite.config.ts      the build: panel markup, site origin, robots.txt, sitemap.xml
   check-build.mjs     verifies the built site (npm run check)
   src/
-    main.ts           wires canvas, scroll, panels and theme; runs the frame loop
-    worlds.ts         the chain of worlds and each panel's words
+    main.ts           wires canvas, scroll, panels, cursor and theme; runs the frame loop
+    worlds.ts         the chain of worlds, their motes and each panel's words
     markup.ts         panels and gauge as HTML, for the build
-    panels.ts         panel visibility, the gauge, and where each portal should sit
+    panels.ts         scrubbed panel reveals, the gauge, the zoom readout, and where each portal should sit
     camera.ts         geometry of the endless zoom: portals, dives, handoffs, lens shifts
     engine.ts         the WebGL2 compositor
+    motes.ts          each world's floating specks, drawn in its own space
+    post.ts           the lens: bloom, zoom blur, fringing, vignette, grain, the opening iris
+    cursor.ts         the trailing cursor ring and links that lean towards the pointer
     plates.ts         loads a world's plate images and depth maps
     residency.ts      keeps nearby worlds painted and lets go of the rest
     textures.ts       paints part of a plate into a GPU texture
-    input.ts          wheel, touch and keyboard scroll with a damped spring
+    input.ts          wheel, touch and keyboard scroll: a damped spring that eases onto nearby worlds
     styles.css, fonts.css
     scenes/           one manifest per world
   public/
@@ -94,7 +104,7 @@ Set these in the build environment; `.env.example` lists them.
 
 - Every word is real HTML, written into the page at build time; the canvas is `aria-hidden`.
 - Without JavaScript or WebGL2 the panels become a plain, scrollable page.
-- `prefers-reduced-motion`: no zoom; worlds change with a short crossfade.
+- `prefers-reduced-motion`: no zoom, no drifting motes, grain or custom cursor; worlds change with a short crossfade.
 - Wheel, touch, arrow keys, Page Up/Down and the gauge all move between worlds.
 
 ## Deploying

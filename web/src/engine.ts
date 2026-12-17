@@ -1,11 +1,15 @@
 // WebGL2 compositor for the worlds. Each plate is a textured quad. A world's portal is a hole cut in
 // its portal plate, and the next world is drawn through that hole under the stencil, recursively,
-// until the hole is smaller than a pixel. A frame depends on the scroll position and nothing else.
+// until the hole is smaller than a pixel. Motes float in each world's air, and the whole frame goes
+// to the screen through the lens (post.ts). A frame depends on the scroll position, the clock (for
+// the motes and grain) and the scroll speed (for the zoom blur), and nothing else.
 import {
-  LOOK, TAN, cameraAt, diveProgress, geometries, lookWeight, nest, plateHeight, plateWidth, viewTan, visibleRect, wrap,
+  LOOK, TAN, cameraAt, diveProgress, geometries, lookWeight, nest, plateHeight, plateWidth, smooth, viewTan, visibleRect, wrap, zoomRate,
   type Aim, type Frame, type Geom, type Rect, type Span, type View,
 } from './camera.ts'
+import { createMotes, type MoteView } from './motes.ts'
 import { depthImage } from './plates.ts'
+import { createPost } from './post.ts'
 import { paintTexture } from './textures.ts'
 import type { Layer, Painter, Portal, Theme, World } from './worlds.ts'
 
@@ -20,6 +24,11 @@ const NEAR = 1e-4 // nearest drawn depth, so geometry reaching past the camera i
 const BLUR_REST = 0.003
 const BLUR_DIVE = 0.012
 const MAX_BLUR = 4 // in mip levels
+const MOTE_DEPTH = 2 // motes are drawn this many portals deep; past that they are under a pixel
+// The lens, by day and by night: glow around light and the brightness where it starts, vignette, grain.
+const LENS = { day: { bloom: 0.22, threshold: 0.82, vignette: 0.18, grain: 0.03 }, night: { bloom: 0.7, threshold: 0.6, vignette: 0.32, grain: 0.045 } }
+const STREAK = 0.014 // zoom blur per unit of zoom speed (log-scale per second)
+const MAX_STREAK = 0.12
 
 // A plate's uv is a direction from its world's start camera; its depth map says how far along it
 // the surface lies, so the mesh takes the scene's real shape and moves with true parallax.
@@ -149,7 +158,11 @@ export interface Engine {
   /** Frees world i's textures for a theme. */
   release(i: number, theme: Theme): void
   /** Draws scroll position u (in worlds; whole numbers are world starts). Unpainted plates are skipped. */
-  render(u: number, lookX: number, lookY: number, fade: number): void
+  render(u: number, lookX: number, lookY: number, fade: number, fx: Effects): void
+  /** How far scroll position u has zoomed in since the first world's start view, as a log-scale. */
+  zoomAt(u: number): number
+  /** The share of world i's textures painted for a theme. */
+  progress(i: number, theme: Theme): number
   /** Shows a theme; render's `fade` is then the share of the old theme still showing. */
   setTheme(theme: Theme): void
   /** Renders u with no look or fade and returns the pixels, for checking seams. */
@@ -158,11 +171,22 @@ export interface Engine {
   memory(): number
 }
 
+/** What moves a frame besides the scroll position. */
+export interface Effects {
+  time: number // seconds, for the motes and grain; hold it still for a still frame
+  velocity: number // scroll speed, in worlds per second, for the zoom blur
+  reveal: number // the opening iris: 0 dark, 1 fully open
+  grain: boolean
+}
+const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false }
+
 const themeIndex = (t: Theme) => (t === 'night' ? 1 : 0)
+const THEME_NAMES: Theme[] = ['day', 'night']
+const mix = (a: number, b: number, k: number) => a + (b - a) * k
 
 /** `restored` is called after a lost WebGL context comes back, with every texture to paint again. */
 export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: Theme, restored: () => void): Engine | null {
-  const ctx = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: true })
+  const ctx = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false }) // the offscreen target has the stencil
   if (!ctx) return null
   const gl: WebGL2RenderingContext = ctx
   const n = worlds.length
@@ -187,10 +211,13 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   })
 
   let loc: Record<string, WebGLUniformLocation | null> = {}
+  let prog: WebGLProgram, vao: WebGLVertexArrayObject
   let flatDepth: WebGLTexture | null = null
+  const post = createPost(gl), motes = createMotes(gl, worlds)
   const maxTexture = Math.min(MAX_TEXTURE, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
   let width = 1, height = 1, aspect = 1, vt = TAN, version = 0
   let geoms: Geom[] = geometries(worlds, aspect)
+  let loopZoom = 0 // log-scale zoomed through every world once
   let active = themeIndex(theme), previous = active, fade = 0, lost = false
 
   function init() {
@@ -201,7 +228,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
       return s
     }
-    const prog = gl.createProgram()
+    prog = gl.createProgram()
     gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS))
     gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS))
     gl.bindAttribLocation(prog, 0, 'a_pos')
@@ -227,7 +254,8 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
         index.push(a, a + 1, b, b, a + 1, b + 1)
       }
     }
-    gl.bindVertexArray(gl.createVertexArray())
+    vao = gl.createVertexArray()!
+    gl.bindVertexArray(vao)
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
@@ -255,11 +283,9 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
         p.depth.gl = depthTexture(image)
       }
     }
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA) // textures are premultiplied
-    gl.enable(gl.STENCIL_TEST)
     gl.clearColor(0.043, 0.043, 0.063, 1)
-    gl.viewport(0, 0, width, height)
+    post.init()
+    motes.init()
     for (const sc of scenes) for (const p of sc.plates) for (const t of p.textures) { t.gl = [null, null]; t.shown = [null, null]; t.painted = [-1, -1]; t.sharpness = [0, 0]; t.texels = [0, 0] }
   }
   init()
@@ -332,6 +358,9 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
 
   // Per-frame state, reused so that drawing allocates nothing.
   const cam: View = { x: 0, y: 0, z: 0, u: 0, v: 0 }
+  const moteView: MoteView = { org: [0, 0, 0], s: 1, f: [1, 1], shift: [0, 0], focus: 1, blur: 0, px: 1, time: 0, mix: 0, life: 1 }
+  let dive = 0 // the root world's dive progress
+  const lens = { center: [0.5, 0.5] as [number, number], streak: 0, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1 }
   const frames: Frame[] = Array.from({ length: MAX_DEPTH + 1 }, () => ({ x: 0, y: 0, z: 0, s: 1 }))
   const xf = { sx: 0, sy: 0, ox: 0, oy: 0, w: 0 }
 
@@ -431,10 +460,37 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     }
   }
 
+  /** Draws world i's motes from..to (they are in depth order) and returns `to`. */
+  function drawMotes(i: number, F: Frame, depth: number, from: number, to: number) {
+    if (depth > MOTE_DEPTH || to <= from || !painted(i)) return to // no specks floating in a world still painting
+    const v = moteView
+    v.org[0] = F.x - cam.x
+    v.org[1] = F.y - cam.y
+    v.org[2] = cam.z - F.z
+    v.s = F.s
+    v.f[0] = 1 / (vt * aspect)
+    v.f[1] = 1 / vt
+    v.shift[0] = cam.u
+    v.shift[1] = cam.v
+    v.px = height / 2
+    v.mix = fade
+    v.life = depth === 0 ? 1 - smooth(0.88, 1, dive) : 1 // the root world's motes leave before its handoff
+    motes.draw(i, from, to, v, THEME_NAMES[active], THEME_NAMES[previous])
+    gl.useProgram(prog)
+    gl.bindVertexArray(vao)
+    return to
+  }
+
   function setHole(i: number) {
     const p = worlds[i].portal, a = scenes[i].plates[p.layer].aspect
     gl.uniform4f(loc.hole, p.cx * a, p.cy, p.hw * a, p.hh)
     gl.uniform1f(loc.radius, p.shape === 'ellipse' ? -1 : p.r * a)
+  }
+
+  /** Whether every plate of world i shows something in the current theme. */
+  function painted(i: number) {
+    for (const p of scenes[i].plates) if (!p.textures[0]?.shown[active]) return false
+    return true
   }
 
   function drawWorld(i: number, F: Frame, level: number, depth: number) {
@@ -444,7 +500,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     const holeDist = cam.z - (F.z - F.s * g.zp)
     // until the next world is painted, the portal stays shut and shows its own render (a lit screen, say)
     const open = depth < MAX_DEPTH && holeDist > 0 && (F.s * Math.max(g.a, g.b) * height) / (2 * vt * holeDist) > 0.5
-      && scenes[next].plates.every((p) => p.textures[0]?.shown[active])
+      && painted(next)
     const covered = open && flat(portal, F, g.zp) && openingCovers(hole, portal.aspect) // nothing behind the portal shows
 
     if (!covered) {
@@ -466,35 +522,72 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     gl.stencilFunc(gl.LEQUAL, level, 0xff)
     if (!covered) drawPlate(portal, F, open ? 1 : 0, g.zp)
     gl.uniform1f(loc.fade, 1)
+    let drawn = 0 // motes are drawn far to near, each before the plates in front of it
     for (let j = sc.portal + 1; j < sc.plates.length; j++) {
       const p = sc.plates[j]
+      drawn = drawMotes(i, F, depth, drawn, motes.behind(i, p.z))
       if (cam.z - (F.z - F.s * p.far) > 0.15 * F.s * p.far) drawPlate(p, F, 0, p.z) // else every point of it has faded
     }
+    drawMotes(i, F, depth, drawn, motes.behind(i, 0))
     gl.uniform1f(loc.fade, 0)
   }
 
-  /** Focus follows the portal ahead, then hands over to the next world's portal by the end of the dive. */
-  function focus(i: number, t: number) {
+  /**
+   * Focus follows the portal ahead, then hands over to the next world's portal by the end of the dive.
+   * The blur deepens mid-dive, more so the faster the dive goes.
+   */
+  function focus(i: number, t: number, speed: number) {
     const g = geoms[i], next = wrap(i + 1, n)
     const own = cam.z + g.zp
     const F = nest(frames[0], g, geoms[next], frames[1])
     const ahead = cam.z - F.z + F.s * geoms[next].zp
-    const k = Math.min(Math.max((t - 0.55) / 0.45, 0), 1)
-    const blur = (BLUR_REST + BLUR_DIVE * Math.sin(Math.PI * t) ** 2) * height
-    gl.uniform3f(loc.focus, Math.exp(Math.log(own) + (Math.log(ahead) - Math.log(own)) * k * k * (3 - 2 * k)), blur, MAX_BLUR)
+    const k = smooth(0.55, 1, t)
+    moteView.focus = Math.exp(Math.log(own) + (Math.log(ahead) - Math.log(own)) * k)
+    moteView.blur = (BLUR_REST + BLUR_DIVE * Math.sin(Math.PI * t) ** 2 * (0.35 + 0.65 * Math.min(1, speed / 2.5))) * height
+    gl.uniform3f(loc.focus, moteView.focus, moteView.blur, MAX_BLUR)
   }
 
-  function render(u: number, lookX: number, lookY: number, fadeShare: number) {
+  function render(u: number, lookX: number, lookY: number, fadeShare: number, fx: Effects) {
     if (lost) return
     fade = fadeShare
     const k = Math.floor(u), f = u - k, i = wrap(k, n), g = geoms[i]
     const look = lookWeight(f) * LOOK
-    const t = diveProgress(f, g)
+    const t = diveProgress(f, g), speed = Math.abs(fx.velocity) * zoomRate(f, g) // log-scale per second
+    dive = t
+    moteView.time = fx.time
     cameraAt(g, t, lookX * look, lookY * look, cam)
+    post.begin()
+    gl.useProgram(prog)
+    gl.bindVertexArray(vao)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA) // textures are premultiplied
+    gl.enable(gl.STENCIL_TEST)
     gl.uniform1f(loc.mix, fade)
-    focus(i, t)
+    focus(i, t, speed)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
     drawWorld(i, frames[0], 0, 0)
+
+    // the dive heads for the portal's centre
+    const w = cam.z + g.zp, night = active ? 1 - fade : fade
+    lens.center[0] = 0.5 + 0.5 * ((g.x - cam.x) / (vt * aspect * w) + cam.u)
+    lens.center[1] = 0.5 + 0.5 * ((g.y - cam.y) / (vt * w) + cam.v)
+    lens.streak = Math.min(speed * STREAK, MAX_STREAK)
+    lens.fringe = 0.0012 + 0.1 * lens.streak
+    lens.bloom = mix(LENS.day.bloom, LENS.night.bloom, night)
+    lens.threshold = mix(LENS.day.threshold, LENS.night.threshold, night)
+    lens.vignette = mix(LENS.day.vignette, LENS.night.vignette, night)
+    lens.grain = fx.grain ? mix(LENS.day.grain, LENS.night.grain, night) : 0
+    lens.seed = Math.floor(fx.time * 24) % 1000 // grain at film's 24 frames a second
+    lens.reveal = fx.reveal
+    post.end(lens)
+  }
+
+  /** Log-scale zoomed from world 0's start view to scroll position u. */
+  function zoomAt(u: number) {
+    const k = Math.floor(u), loops = Math.floor(k / n)
+    let z = loops * loopZoom
+    for (let j = loops * n; j < k; j++) z += geoms[wrap(j, n)].zoom
+    return z + diveProgress(u - k, geoms[wrap(k, n)]) * geoms[wrap(k, n)].zoom
   }
 
   return {
@@ -504,19 +597,27 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
       aspect = w / h
       vt = viewTan(aspect)
       geoms = geometries(worlds, aspect, aims)
-      gl.viewport(0, 0, w, h)
+      loopZoom = geoms.reduce((sum, g) => sum + g.zoom, 0)
+      post.resize(w, h)
     },
     layout,
     stale: (i, t, sharpness) => scenes[i].plates.some((p) => p.textures.some((x) => isStale(x, themeIndex(t), sharpness))),
     paint: (i, t, sharpness, deadline) => paintWorld(i, themeIndex(t), sharpness, deadline),
     release: (i, t) => release(i, themeIndex(t)),
     render,
+    zoomAt,
+    progress(i, t) {
+      const th = themeIndex(t)
+      let all = 0, done = 0
+      for (const p of scenes[i].plates) for (const x of p.textures) { all++; if (!isStale(x, th, 1)) done++ }
+      return all ? done / all : 0
+    },
     setTheme(t) {
       previous = active
       active = themeIndex(t)
     },
     snapshot(u) {
-      render(u, 0, 0, 0)
+      render(u, 0, 0, 0, STILL)
       const px = new Uint8Array(width * height * 4)
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px)
       return px
