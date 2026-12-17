@@ -115,6 +115,18 @@ export function nest(parent: Frame, g: Geom, next: Geom, out: Frame): Frame {
   return out
 }
 
+/**
+ * Where the dive heads on screen, in NDC, for camera `cam` in world g: g's portal centre, handed over
+ * by share k to the next world's portal (placed at F, see nest). At k = 1 on the handoff camera it is
+ * exactly where the next world's own dive starts from, so the lens centre never jumps between worlds.
+ */
+export function diveCenter(g: Geom, next: Geom, F: Frame, k: number, cam: View, aspect: number, out: [number, number]) {
+  const w = cam.z + g.zp, wn = cam.z - F.z + F.s * next.zp
+  out[0] = cam.u + ((1 - k) * (g.x - cam.x) / w + (k * (F.x + F.s * next.x - cam.x)) / wn) / (g.vt * aspect)
+  out[1] = cam.v + ((1 - k) * (g.y - cam.y) / w + (k * (F.y + F.s * next.y - cam.y)) / wn) / g.vt
+  return out
+}
+
 const ORIGIN: Frame = { x: 0, y: 0, z: 0, s: 1 }
 
 /**

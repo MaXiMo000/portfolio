@@ -122,6 +122,11 @@ npm run dev --prefix web
 | `npm run lint` | oxlint |
 | `npm run fonts` | re-download the self-hosted fonts and regenerate `src/fonts.css` |
 
+Handoffs must match to the pixel. To measure one, open the dev server with `?debug`, scroll until
+the worlds either side of handoff `k` (world `k`'s start) are painted, and compare
+`worlds.engine.snapshot(k - 1e-7)` with `worlds.engine.snapshot(k)`: no channel may differ by more
+than 2/255.
+
 ## Configuration
 
 Set these in the build environment; `.env.example` lists them.

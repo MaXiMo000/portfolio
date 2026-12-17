@@ -5,7 +5,7 @@
 // screens). A frame depends on the scroll position, the clock (for the motes, grain and loops) and
 // the scroll speed (for the zoom blur), and nothing else.
 import {
-  LOOK, TAN, cameraAt, diveProgress, geometries, lookWeight, nest, plateHeight, plateWidth, smooth, viewTan, visibleRect, wrap, zoomRate,
+  LOOK, TAN, cameraAt, diveCenter, diveProgress, geometries, lookWeight, nest, plateHeight, plateWidth, smooth, viewTan, visibleRect, wrap, zoomRate,
   type Aim, type Frame, type Geom, type Rect, type Span, type View,
 } from './camera.ts'
 import { createMotes, type MoteView } from './motes.ts'
@@ -660,8 +660,9 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   }
 
   /**
-   * Focus follows the portal ahead, then hands over to the next world's portal by the end of the dive.
-   * The blur deepens mid-dive, more so the faster the dive goes.
+   * Focus and the lens centre follow the portal ahead, then hand over to the next world's portal by
+   * the end of the dive, so both match the next world's start view. The blur deepens mid-dive, more
+   * so the faster the dive goes.
    */
   function focus(i: number, t: number, speed: number) {
     const g = geoms[i], next = wrap(i + 1, n)
@@ -670,6 +671,9 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     const ahead = cam.z - F.z + F.s * geoms[next].zp
     const k = smooth(0.55, 1, t)
     moteView.focus = Math.exp(Math.log(own) + (Math.log(ahead) - Math.log(own)) * k)
+    diveCenter(g, geoms[next], F, k, cam, aspect, moteView.center)
+    lens.center[0] = 0.5 + 0.5 * moteView.center[0]
+    lens.center[1] = 0.5 + 0.5 * moteView.center[1]
     moteView.blur = (BLUR_REST + BLUR_DIVE * Math.sin(Math.PI * t) ** 2 * (0.35 + 0.65 * Math.min(1, speed / 2.5))) * height
     gl.uniform3f(loc.focus, moteView.focus, moteView.blur, MAX_BLUR)
   }
@@ -686,20 +690,16 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     lastSpeed = speed
     cameraAt(g, t, lookX * look, lookY * look, cam)
 
-    // the dive heads for the portal's centre
+    // the portal on screen, for clicks on it
     const w = cam.z + g.zp, night = active ? 1 - fade : fade
     onScreen.x = (g.x - cam.x) / (vt * aspect * w) + cam.u
     onScreen.y = (g.y - cam.y) / (vt * w) + cam.v
     onScreen.rx = g.a / (vt * aspect * w)
     onScreen.ry = g.b / (vt * w)
     onScreen.ellipse = g.ellipse
-    lens.center[0] = 0.5 + 0.5 * onScreen.x
-    lens.center[1] = 0.5 + 0.5 * onScreen.y
     lens.streak = Math.min(speed * STREAK, MAX_STREAK)
     const v = moteView
     v.time = fx.time
-    v.center[0] = onScreen.x
-    v.center[1] = onScreen.y
     v.streak = lens.streak
     v.aspect = aspect
     v.pointer[0] = fx.pointer[0]

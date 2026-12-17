@@ -2,7 +2,7 @@
 // clean, each dive is smooth, and textures cover everything the camera can see.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cameraAt, diveProgress, geometries, nest, plateHeight, plateWidth, visibleRect, type Aim } from '../src/camera.ts'
+import { cameraAt, diveCenter, diveProgress, geometries, nest, plateHeight, plateWidth, visibleRect, type Aim } from '../src/camera.ts'
 import { WORLDS } from '../src/worlds.ts'
 
 const ASPECTS = [0.46, 0.75, 1, 1.6, 1.78, 2.4]
@@ -43,6 +43,20 @@ test('each world starts exactly where the one before it hands off', () => {
         assert.ok(Math.abs(p[axis] + p.s * start[axis] - end[axis]) < 1e-12, `${WORLDS[i].id} at ${aspect}: ${axis} is off`)
       }
       assert.ok(Math.abs(end.u - start.u) < 1e-12 && Math.abs(end.v - start.v) < 1e-12, `${WORLDS[i].id} at ${aspect}: the lens shift jumps`)
+    })
+  }
+})
+
+test('the lens centre carries across each handoff', () => {
+  const origin = () => ({ x: 0, y: 0, z: 0, s: 1 })
+  for (const { aspect, aims } of shapes()) {
+    const geoms = geometries(WORLDS, aspect, aims), n = geoms.length
+    geoms.forEach((g, i) => {
+      const next = geoms[(i + 1) % n], after = geoms[(i + 2) % n]
+      // the lens has fully handed over (k = 1) at the end of one dive and not begun (k = 0) at the next's start
+      const end = diveCenter(g, next, nest(origin(), g, next, origin()), 1, cameraAt(g, 1, 0, 0, view()), aspect, [0, 0])
+      const start = diveCenter(next, after, nest(origin(), next, after, origin()), 0, cameraAt(next, 0, 0, 0, view()), aspect, [0, 0])
+      assert.ok(Math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-9, `${WORLDS[i].id} at ${aspect}: the lens centre jumps`)
     })
   }
 })
