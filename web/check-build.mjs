@@ -69,7 +69,8 @@ ok('email link present', html.includes('mailto:'))
 ok('CV is linked and shipped', html.includes('ritish-saini-cv.pdf') && existsSync(join(DIST, 'ritish-saini-cv.pdf')))
 ok('link preview image shipped', existsSync(join(DIST, 'og.jpg')))
 ok('robots.txt and sitemap.xml written', existsSync(join(DIST, 'robots.txt')) && existsSync(join(DIST, 'sitemap.xml')))
-ok('no unreplaced placeholders', !html.includes('__SITE__') && !html.includes('<!--panels-->') && !html.includes('<!--gauge-->'))
+ok('no unreplaced placeholders', !html.includes('__SITE__') && !html.includes('<!--panels-->') && !html.includes('<!--gauge-->') && !html.includes('<!--index-->'))
+ok('one index entry per world', (html.match(/class="entry"/g) || []).length === scenes.length)
 ok('one gauge ring per world', (html.match(/class="ring"/g) || []).length === scenes.length)
 
 // The security headers are a deploy artefact; if _headers stops being copied, the site silently

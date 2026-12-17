@@ -40,6 +40,13 @@ export function panelsHTML(worlds: World[]) {
   }).join('\n')
 }
 
+/** The index: one entry per world, to warp there. */
+export function indexHTML(worlds: World[]) {
+  return worlds.map((w, i) =>
+    `<li><button class="entry" type="button" data-world="${i}" style="--accent:${w.color};--i:${i}">`
+    + `<span class="num">${pad(i + 1)}</span><span class="name">${escape(w.panel.title)}</span><span class="where">${escape(w.place)}</span></button></li>`).join('')
+}
+
 /** The gauge: one ring per world, to warp there. */
 export function gaugeHTML(worlds: World[]) {
   return worlds.map((w) =>

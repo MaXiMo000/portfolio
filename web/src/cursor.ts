@@ -9,7 +9,10 @@ export function createCursor(root: HTMLElement) {
   el.id = 'cursor'
   el.setAttribute('aria-hidden', 'true')
   el.innerHTML = '<span class="trail"></span><span class="tip"></span>'
-  document.body.append(el)
+  const tag = document.createElement('span') // a word beside the ring, outside its blending so it stays readable
+  tag.id = 'cursor-tag'
+  tag.setAttribute('aria-hidden', 'true')
+  document.body.append(el, tag)
   const [ring, dot] = el.children as unknown as [HTMLElement, HTMLElement]
 
   const at = { x: innerWidth / 2, y: innerHeight / 2 }, trail = { ...at }
@@ -52,12 +55,19 @@ export function createCursor(root: HTMLElement) {
   addEventListener('pointerup', () => el.classList.remove('down'))
 
   return {
+    /** Shows a word in the ring (empty for none). */
+    label(text: string) {
+      if (text) tag.textContent = text
+      el.classList.toggle('labelled', text !== '')
+      tag.classList.toggle('on', text !== '')
+    },
     /** Moves the ring towards the pointer; true while it is still catching up. */
     update(dt: number) {
       const k = 1 - Math.exp(-dt * TRAIL)
       trail.x += (at.x - trail.x) * k
       trail.y += (at.y - trail.y) * k
       ring.style.transform = `translate3d(${trail.x.toFixed(1)}px, ${trail.y.toFixed(1)}px, 0)`
+      tag.style.transform = `translate3d(${(trail.x + 46).toFixed(1)}px, ${(trail.y + 30).toFixed(1)}px, 0)`
       return Math.abs(at.x - trail.x) + Math.abs(at.y - trail.y) > 0.2
     },
   }

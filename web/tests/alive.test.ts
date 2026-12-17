@@ -1,8 +1,10 @@
-// Checks where each world's motes float (only in free air, nearest last) and how the zoom reads.
+// Checks the living layer: where each world's motes float (only in free air, nearest last), how the
+// zoom reads, and that every world has its chord.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { moteData } from '../src/motes.ts'
 import { magnification } from '../src/panels.ts'
+import { CHORDS } from '../src/sound.ts'
 import { WORLDS } from '../src/worlds.ts'
 
 test('motes float in front of every plate or in the corridor to the portal, far to near', () => {
@@ -28,4 +30,8 @@ test('the zoom reads as a magnification', () => {
   assert.equal(magnification(Math.log(8.6e8)), '×860M')
   assert.equal(magnification(Math.log(4.2e17)), '×420Q')
   assert.equal(magnification(Math.log(4e20)), '×4.0e20')
+})
+
+test('every world has a four-note chord', () => {
+  for (const w of WORLDS) assert.equal(CHORDS[w.id]?.length, 4, `${w.id} has no chord`)
 })

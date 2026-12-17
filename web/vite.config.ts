@@ -1,5 +1,5 @@
 import { defineConfig, type Plugin } from 'vite'
-import { gaugeHTML, panelsHTML } from './src/markup.ts'
+import { gaugeHTML, indexHTML, panelsHTML } from './src/markup.ts'
 import { WORLDS } from './src/worlds.ts'
 
 /**
@@ -16,7 +16,8 @@ function page(): Plugin {
   return {
     name: 'page',
     transformIndexHtml(html) {
-      let out = html.replace('<!--panels-->', panelsHTML(WORLDS)).replace('<!--gauge-->', gaugeHTML(WORLDS)).replaceAll('__SITE__', SITE)
+      let out = html.replace('<!--panels-->', panelsHTML(WORLDS)).replace('<!--gauge-->', gaugeHTML(WORLDS))
+        .replace('<!--index-->', indexHTML(WORLDS)).replaceAll('__SITE__', SITE)
       // Visit counts, off unless UMAMI_WEBSITE_ID is set: the script and its beacon go through /u/
       // (proxied in netlify.toml), so the page only ever talks to its own origin.
       const umami = process.env.UMAMI_WEBSITE_ID

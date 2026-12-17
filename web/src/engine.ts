@@ -163,6 +163,10 @@ export interface Engine {
   zoomAt(u: number): number
   /** The share of world i's textures painted for a theme. */
   progress(i: number, theme: Theme): number
+  /** Where the portal of the world on screen was in the last frame: centre and half size in NDC (y up). */
+  portal(): PortalOnScreen
+  /** How fast the last frame was zooming, as a log-scale per second. */
+  speed(): number
   /** Shows a theme; render's `fade` is then the share of the old theme still showing. */
   setTheme(theme: Theme): void
   /** Renders u with no look or fade and returns the pixels, for checking seams. */
@@ -177,8 +181,12 @@ export interface Effects {
   velocity: number // scroll speed, in worlds per second, for the zoom blur
   reveal: number // the opening iris: 0 dark, 1 fully open
   grain: boolean
+  pointer: [number, number] // in NDC, for the motes to part around
+  push: number // 0..1: how strongly the pointer parts them
 }
-const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false }
+const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false, pointer: [0, 0], push: 0 }
+
+export interface PortalOnScreen { x: number; y: number; rx: number; ry: number; ellipse: boolean }
 
 const themeIndex = (t: Theme) => (t === 'night' ? 1 : 0)
 const THEME_NAMES: Theme[] = ['day', 'night']
@@ -358,8 +366,12 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
 
   // Per-frame state, reused so that drawing allocates nothing.
   const cam: View = { x: 0, y: 0, z: 0, u: 0, v: 0 }
-  const moteView: MoteView = { org: [0, 0, 0], s: 1, f: [1, 1], shift: [0, 0], focus: 1, blur: 0, px: 1, time: 0, mix: 0, life: 1 }
-  let dive = 0 // the root world's dive progress
+  const moteView: MoteView = {
+    org: [0, 0, 0], s: 1, f: [1, 1], shift: [0, 0], focus: 1, blur: 0, px: 1, time: 0, mix: 0, life: 1,
+    center: [0, 0], streak: 0, aspect: 1, pointer: [0, 0], push: 0,
+  }
+  const onScreen: PortalOnScreen = { x: 0, y: 0, rx: 0, ry: 0, ellipse: false }
+  let dive = 0, lastSpeed = 0 // the root world's dive progress, and how fast it zooms
   const lens = { center: [0.5, 0.5] as [number, number], streak: 0, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1 }
   const frames: Frame[] = Array.from({ length: MAX_DEPTH + 1 }, () => ({ x: 0, y: 0, z: 0, s: 1 }))
   const xf = { sx: 0, sy: 0, ox: 0, oy: 0, w: 0 }
@@ -554,8 +566,29 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     const look = lookWeight(f) * LOOK
     const t = diveProgress(f, g), speed = Math.abs(fx.velocity) * zoomRate(f, g) // log-scale per second
     dive = t
-    moteView.time = fx.time
+    lastSpeed = speed
     cameraAt(g, t, lookX * look, lookY * look, cam)
+
+    // the dive heads for the portal's centre
+    const w = cam.z + g.zp, night = active ? 1 - fade : fade
+    onScreen.x = (g.x - cam.x) / (vt * aspect * w) + cam.u
+    onScreen.y = (g.y - cam.y) / (vt * w) + cam.v
+    onScreen.rx = g.a / (vt * aspect * w)
+    onScreen.ry = g.b / (vt * w)
+    onScreen.ellipse = g.ellipse
+    lens.center[0] = 0.5 + 0.5 * onScreen.x
+    lens.center[1] = 0.5 + 0.5 * onScreen.y
+    lens.streak = Math.min(speed * STREAK, MAX_STREAK)
+    const v = moteView
+    v.time = fx.time
+    v.center[0] = onScreen.x
+    v.center[1] = onScreen.y
+    v.streak = lens.streak
+    v.aspect = aspect
+    v.pointer[0] = fx.pointer[0]
+    v.pointer[1] = fx.pointer[1]
+    v.push = fx.push
+
     post.begin()
     gl.useProgram(prog)
     gl.bindVertexArray(vao)
@@ -567,11 +600,6 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
     drawWorld(i, frames[0], 0, 0)
 
-    // the dive heads for the portal's centre
-    const w = cam.z + g.zp, night = active ? 1 - fade : fade
-    lens.center[0] = 0.5 + 0.5 * ((g.x - cam.x) / (vt * aspect * w) + cam.u)
-    lens.center[1] = 0.5 + 0.5 * ((g.y - cam.y) / (vt * w) + cam.v)
-    lens.streak = Math.min(speed * STREAK, MAX_STREAK)
     lens.fringe = 0.0012 + 0.1 * lens.streak
     lens.bloom = mix(LENS.day.bloom, LENS.night.bloom, night)
     lens.threshold = mix(LENS.day.threshold, LENS.night.threshold, night)
@@ -606,6 +634,8 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     release: (i, t) => release(i, themeIndex(t)),
     render,
     zoomAt,
+    portal: () => onScreen,
+    speed: () => lastSpeed,
     progress(i, t) {
       const th = themeIndex(t)
       let all = 0, done = 0

@@ -1,6 +1,7 @@
 // The words over the canvas (written into the page at build time, see markup.ts): one panel per
-// world, the gauge that shows where you are and warps to any world, and the zoom readout. The scroll
-// scrubs every panel: its words rise in as its world arrives and fly past as the dive begins.
+// world, the gauge that shows where you are and warps to any world, the zoom readout, and the
+// chapter title that flies past mid-dive. The scroll scrubs every panel: its words rise in as its
+// world arrives and fly past as the dive begins.
 import { panelIn, panelOut, wrap, type Aim } from './camera.ts'
 import type { World } from './worlds.ts'
 
@@ -8,6 +9,8 @@ const GLYPHS = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&*+=?'
 const DECODE = 0.7 // seconds for a place name to decode
 const CLEAR = 28 // pixels kept between a panel and its portal, where the panel's haze thins out
 const round = (x: number) => Math.round(x * 1000) / 1000
+// The next world's title flies past from this far into a dive until this far into its arrival.
+const CHAPTER_FROM = 0.45, CHAPTER_TO = 0.08
 
 const UNITS = ['k', 'M', 'B', 'T', 'Q']
 
@@ -22,7 +25,7 @@ export function magnification(logScale: number) {
   return `×${v < 10 ? v.toFixed(1) : Math.round(v)}${UNITS[e - 1]}`
 }
 
-interface Hud { zoom: HTMLElement; gauge: HTMLElement }
+interface Hud { zoom: HTMLElement; gauge: HTMLElement; chapter: HTMLElement }
 
 /** Brings the panels and gauge to life; returns their per-frame update and where each world's portal should sit. */
 export function createPanels(host: HTMLElement, hud: Hud, worlds: World[], reduced: boolean, go: (world: number) => void) {
@@ -35,6 +38,8 @@ export function createPanels(host: HTMLElement, hud: Hud, worlds: World[], reduc
 
   const arrived = worlds.map(() => -1), left = worlds.map(() => -1)
   let current = -1, track = -1, zoomText = ''
+  const [chapterCount, chapterTitle] = hud.chapter.children as unknown as [HTMLElement, HTMLElement]
+  let chapter = -1, chapterAt = -1
   let decoding = -1, decodeFrom = 0
 
   /** For each world, the centre of the largest part of the screen its panel (and a margin) leaves free, in NDC. */
@@ -87,6 +92,26 @@ export function createPanels(host: HTMLElement, hud: Hud, worlds: World[], reduc
         decoding = -1
       }
     }
+
+    // the chapter title: j is the world it names, p its flight (0..1)
+    let j = -1, p = 0
+    if (!reduced && f >= CHAPTER_FROM) {
+      j = wrap(k + 1, n)
+      p = (f - CHAPTER_FROM) / (1 - CHAPTER_FROM + CHAPTER_TO)
+    } else if (!reduced && f < CHAPTER_TO) {
+      j = i
+      p = (1 - CHAPTER_FROM + f) / (1 - CHAPTER_FROM + CHAPTER_TO)
+    }
+    if (j !== chapter) {
+      chapter = j
+      hud.chapter.style.visibility = j < 0 ? 'hidden' : 'visible'
+      if (j >= 0) {
+        chapterCount.textContent = `${String(j + 1).padStart(2, '0')} · ${worlds[j].place}`
+        chapterTitle.textContent = worlds[j].panel.title
+      }
+    }
+    p = round(p)
+    if (j >= 0 && p !== chapterAt) hud.chapter.style.setProperty('--p', String((chapterAt = p)))
 
     const along = round((i + f) / (n - 1))
     if (along !== track) hud.gauge.style.setProperty('--along', String(Math.min((track = along), 1)))

@@ -171,6 +171,34 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 .links .arrow { width: 12px; height: 12px; transition: transform 0.35s var(--out); }
 .links a:hover .arrow, .links a:focus-visible .arrow { transform: translate(2px, -2px); }
 
+/* ---- Chapter title (panels.ts): the next world's name flies at you mid-dive; --p is its flight ---- */
+#chapter {
+  --p: 0;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: 0 5vw;
+  text-align: center;
+  color: #fff;
+  mix-blend-mode: difference; /* reads over light and dark plates alike */
+  pointer-events: none;
+  visibility: hidden;
+  opacity: calc(min(1, var(--p) * 5) * min(1, (1 - var(--p)) * 3.5));
+  transform: scale(calc(0.72 + var(--p) * var(--p) * 1.5)); /* speeds up towards you, like the dive */
+}
+#chapter .count { font: 500 12px/1 var(--mono); letter-spacing: 0.32em; text-transform: uppercase; }
+#chapter .title {
+  font: 800 clamp(48px, 9vw, 150px) / 0.92 var(--disp);
+  font-stretch: 125%;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 1.5px #fff;
+}
+
 /* ---- Gauge: a ring per world on a track that fills as you dive ---- */
 #gauge {
   position: fixed;
@@ -235,7 +263,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 
 /* ---- Corners: who this is, the theme, and how far the zoom has gone ---- */
 #hint { text-shadow: 0 0 14px var(--veil), 0 0 4px var(--veil); }
-#brand, #zoom, #theme { /* frosted chips, readable over any plate */
+#brand, #zoom, #controls button { /* frosted chips, readable over any plate */
   border: 1px solid var(--line);
   background: var(--veil);
   -webkit-backdrop-filter: blur(12px);
@@ -268,20 +296,108 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 }
 #zoom::before { content: 'Zoom'; margin-right: 10px; color: var(--ink-2); text-transform: uppercase; }
 
-#theme {
+#controls {
   position: fixed;
   top: max(16px, env(safe-area-inset-top));
   right: max(16px, env(safe-area-inset-right));
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: transform 0.35s var(--out);
+  display: flex;
+  gap: 8px;
 }
+#controls button {
+  min-width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.35s var(--out), border-color 0.3s;
+}
+#controls button:hover { border-color: var(--ink-2); }
+#controls svg { width: 18px; height: 18px; }
 #theme:hover { transform: rotate(180deg); }
-#theme svg { width: 18px; height: 18px; }
+#menu { padding: 0 16px 0 14px; font: 500 11.5px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; }
+#sound path { transform-origin: 50% 50%; transform: scaleY(0.25); transition: transform 0.4s var(--out); }
+#sound[aria-pressed='true'] path { transform: none; animation: level 1.2s ease-in-out infinite alternate; }
+@keyframes level { to { transform: scaleY(0.55); } }
+
+/* ---- Index (menu.ts): every world in one list ---- */
+#index {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(72px, 8vh) clamp(20px, 7vw, 120px) clamp(24px, 6vh, 64px);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#index[open] { display: grid; align-content: center; gap: clamp(16px, 3vh, 32px); }
+#index::backdrop { background: var(--veil); -webkit-backdrop-filter: blur(26px) saturate(1.2); backdrop-filter: blur(26px) saturate(1.2); }
+#index .heading { display: flex; justify-content: space-between; align-items: center; font: 500 11.5px/1 var(--mono); letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-2); }
+#index .close {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.entries { list-style: none; border-top: 1px solid var(--line); }
+.entry {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 3.2em 1fr auto;
+  align-items: baseline;
+  gap: 2vw;
+  padding: clamp(8px, 1.3vh, 14px) 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 0.3s, color 0.3s;
+}
+#index[open] .entry { animation: entry 0.7s var(--out) calc(var(--i) * 35ms) both; }
+@keyframes entry { from { opacity: 0; transform: translate3d(0, 28px, 0); } }
+.entry .num { font: 500 12px/1 var(--mono); letter-spacing: 0.2em; color: var(--ink-2); }
+.entry .name {
+  font: 760 clamp(24px, 3.4vw, 50px) / 1.05 var(--disp);
+  font-stretch: 112%;
+  letter-spacing: -0.02em;
+  transition: transform 0.45s var(--out);
+}
+.entry .where { font: 400 11px/1 var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-2); }
+.entry::after { /* an accent line sweeps under the entry */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.5s var(--out);
+}
+.entry:focus-visible { outline: none; } /* the sweeping line and the shift mark focus instead */
+.entry:hover::after, .entry:focus-visible::after { transform: scaleX(1); }
+.entry:hover .name, .entry:focus-visible .name { transform: translate3d(0.3em, 0, 0); }
+.entries:has(.entry:hover) .entry:not(:hover) { opacity: 0.4; }
+.entry[aria-current] .num { color: var(--accent); }
+.entry[aria-current] .num::after { content: ' ●'; }
 
 #hint {
   position: fixed;
@@ -308,6 +424,17 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 }
 #hint.gone { opacity: 0; }
 
+/* ---- Theme switch (main.ts): the new theme spreads from the button as a widening circle ---- */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: reveal 0.9s cubic-bezier(0.7, 0, 0.2, 1); }
+@keyframes reveal {
+  from { clip-path: circle(0 at var(--reveal-x) var(--reveal-y)); }
+  to { clip-path: circle(var(--reveal-r) at var(--reveal-x) var(--reveal-y)); }
+}
+#cursor { view-transition-name: cursor; } /* the cursor stays live through the switch */
+::view-transition-group(cursor), ::view-transition-new(cursor) { animation: none; }
+::view-transition-old(cursor) { display: none; }
+
 /* ---- Cursor (cursor.ts): a dot and a trailing ring that invert what they cross ---- */
 .has-cursor body, .has-cursor a, .has-cursor button { cursor: none; }
 #cursor { position: fixed; inset: 0; z-index: 50; pointer-events: none; mix-blend-mode: difference; opacity: 0; transition: opacity 0.3s; }
@@ -327,6 +454,28 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 }
 #cursor.over .trail::before { transform: scale(1.6); background: rgba(255, 255, 255, 0.12); }
 #cursor.down .trail::before { transform: scale(0.8); }
+#cursor-tag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 51;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--veil);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+#cursor-tag.on { opacity: 1; }
+#cursor.labelled .trail::before { transform: scale(2.2); background: rgba(255, 255, 255, 0.1); }
+#stage.enter { cursor: pointer; }
 
 /* ---- Intro: the name, and how much of the first world is painted ---- */
 #intro {
@@ -384,7 +533,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   #gauge::before, #gauge::after { left: 14px; right: 14px; top: 50%; bottom: auto; width: auto; height: 1.5px; margin: -0.75px 0 0; }
   #gauge::after { transform-origin: 0 50%; transform: scaleX(var(--along, 0)); }
   .ring { width: 28px; height: 28px; } /* ten fit beside the theme button on the narrowest phones */
-  .ring-label, #brand, #zoom, #hint { display: none; }
+  .ring-label, #brand, #zoom, #hint, #menu span, .entry .where { display: none; }
+  #controls { flex-direction: column; }
+  #menu { padding: 0; }
 }
 
 /* Small phones: a tighter panel leaves room above it for the portal. */
@@ -411,18 +562,22 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   .proof { margin-top: 8px; gap: 4px; font-size: 12px; line-height: 1.4; }
   .links { margin-top: 10px; }
   .links a { padding: 8px 11px; font-size: 11px; }
-  #theme { top: 10px; width: 40px; height: 40px; }
+  #controls { top: 10px; }
+  #controls button { min-width: 40px; height: 40px; }
+  #menu { padding: 0; }
+  #menu span { display: none; }
   #brand, #zoom, #hint { display: none; }
 }
 
 /* No WebGL2, or the worlds failed to load: a plain, scrollable page of panels. */
 .flat, .flat body { overflow: auto; height: auto; touch-action: auto; }
-.flat #stage, .flat #gauge, .flat #hint, .flat #brand, .flat #zoom, .flat #intro { display: none; }
+.flat #stage, .flat #chapter, .flat #gauge, .flat #hint, .flat #brand, .flat #zoom, .flat #intro, .flat #menu, .flat #sound { display: none; }
 .flat #panels { display: grid; gap: 20px; padding: 80px 20px 40px; justify-items: center; }
 .flat .panel { position: static; visibility: visible; transform: none; padding: 28px; border-radius: 22px; background: var(--veil); border: 1px solid var(--line); }
 .flat .panel::before, .flat .panel::after { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ring::before, .ring-label, #hint, #intro, #theme, .links a, .links a::before, .links .arrow { transition: none; }
+  .ring::before, .ring-label, #hint, #intro, #controls button, .links a, .links a::before, .links .arrow, .entry, .entry::after, .entry .name { transition: none; }
+  #index[open] .entry, #sound[aria-pressed='true'] path { animation: none; }
   #hint::after, #intro .name span { animation: none; }
 }

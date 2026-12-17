@@ -1,6 +1,7 @@
 // Motes: the specks that make a world feel lived in (dust in lamplight, bubbles, embers, fireflies).
 // Each one is a point in its world's own space, so it moves with true parallax, rushes past on a
-// dive, blurs into a soft disc when out of focus, and shows through portals like the plates do.
+// dive (stretching into streaks as it speeds up), blurs into a soft disc when out of focus, shows
+// through portals like the plates do, and drifts aside from the pointer.
 // They fill the air in front of every plate and the corridor the camera flies down to the portal,
 // space that nothing else occupies, so they never sit inside a surface.
 import { TAN, plateHeight, plateWidth } from './camera.ts'
@@ -30,6 +31,11 @@ export interface MoteView {
   time: number // seconds
   mix: number // share of the previous theme's colours still showing
   life: number // 0..1: fades every mote out (the root world, at its handoff)
+  center: [number, number] // where the dive heads, in NDC
+  streak: number // how far motes stretch away from it, as a share of their distance from it
+  aspect: number // the screen's width over its height
+  pointer: [number, number] // in NDC
+  push: number // 0..1: how strongly the pointer parts the motes
 }
 
 const KINDS: MoteKind[] = ['drift', 'rise', 'fall', 'glow', 'bubble']
@@ -53,6 +59,8 @@ uniform float u_life;
 uniform float u_mix;
 uniform vec4 u_a[3]; // colours of the theme on screen
 uniform vec4 u_b[3]; // and of the one fading out
+uniform vec4 u_motion; // where the dive heads (NDC), streak length (share of the distance to it), screen aspect
+uniform vec3 u_pointer; // the pointer (NDC) and how strongly it parts the motes
 out vec2 v_q;
 out vec4 v_c;
 out float v_soft;
@@ -81,11 +89,20 @@ void main() {
   a *= smoothstep(0.05, 0.25, w / (u_s * z)); // fades as the camera reaches it
   a *= 1.0 - smoothstep(0.05, 0.14, r / u_view.z); // never a blot across the screen
   a *= 1.0 - u_twinkle * (1.0 - pow(0.5 + 0.5 * sin(u_time * (1.3 + 2.0 * fract(seed * 5.3)) + seed * 60.0), 3.0));
+  // On screen, in NDC scaled to square units (x times the aspect).
+  vec2 sq = vec2(u_motion.w, 1.0);
+  vec2 at = (u_f * (u_org.xy + u_s * p) / w + u_shift) * sq;
+  vec2 off = at - u_pointer.xy * sq; // the pointer parts them, like a hand through dust
+  at += u_pointer.z * 0.07 * normalize(off + vec2(1e-6, 0.0)) * smoothstep(0.24, 0.0, length(off));
+  vec2 out_ = at - u_motion.xy * sq; // the dive streaks them away from where it heads
+  float rn = r / u_view.z, len = u_motion.z * length(out_);
+  vec2 along = length(out_) > 1e-5 ? normalize(out_) : vec2(0.0, 1.0), across = vec2(-along.y, along.x);
+  a *= rn / (rn + len); // a streak spreads its light along its length
   v_c = vec4(c.rgb * a, a);
   v_q = corner;
   v_soft = clamp((r - px) / r * 1.4, 0.0, 1.0);
-  vec2 clip = u_f * (u_org.xy + u_s * p) + u_shift * w;
-  gl_Position = vec4(clip + corner * r / u_view.z * vec2(u_f.x / u_f.y, 1.0) * w, 0.0, w);
+  vec2 ndc = (at + along * corner.y * (rn + len) + across * corner.x * rn) / sq;
+  gl_Position = vec4(ndc * w, 0.0, w);
 }`
 
 const FS = `#version 300 es
@@ -176,7 +193,7 @@ export function createMotes(gl: WebGL2RenderingContext, worlds: World[]) {
       gl.linkProgram(prog)
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(prog) ?? 'link')
       loc = {}
-      for (const n of ['org', 's', 'f', 'shift', 'tan', 'time', 'kind', 'speed', 'size', 'twinkle', 'view', 'life', 'mix', 'a', 'b', 'light']) {
+      for (const n of ['org', 's', 'f', 'shift', 'tan', 'time', 'kind', 'speed', 'size', 'twinkle', 'view', 'life', 'mix', 'a', 'b', 'light', 'motion', 'pointer']) {
         loc[n] = gl.getUniformLocation(prog, `u_${n}`)
       }
       gl.useProgram(prog)
@@ -229,6 +246,8 @@ export function createMotes(gl: WebGL2RenderingContext, worlds: World[]) {
       gl.uniform3f(loc.view, v.focus, v.blur, v.px)
       gl.uniform1f(loc.life, v.life)
       gl.uniform1f(loc.mix, v.mix)
+      gl.uniform4f(loc.motion, v.center[0], v.center[1], v.streak, v.aspect)
+      gl.uniform3f(loc.pointer, v.pointer[0], v.pointer[1], v.push)
       setColors('a', colors[i][theme])
       setColors('b', colors[i][previous])
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, to - from)

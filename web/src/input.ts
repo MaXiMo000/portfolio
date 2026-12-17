@@ -22,6 +22,9 @@ interface Scroll {
   go(target: number): void
 }
 
+/** Input inside a dialog (the index) belongs to it, not to the dive. */
+const inDialog = (e: Event) => (e.target as Element | null)?.closest?.('dialog') != null
+
 export function createScroll(reduced: boolean, onInput: () => void): Scroll {
   let vel = 0, quiet = 0, settled = true
   let dragging = false, pointer = -1, lastY = 0, lastT = 0, swipeVel = 0, swiped = 0
@@ -78,7 +81,7 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
   }
 
   addEventListener('wheel', (e) => {
-    if (e.ctrlKey) return // pinch-zoom on a trackpad belongs to the browser
+    if (e.ctrlKey || inDialog(e)) return // pinch-zoom on a trackpad belongs to the browser
     const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY
     if (!reduced) return nudge(Math.max(-innerHeight, Math.min(innerHeight, px)) / (innerHeight * WHEEL))
     if (e.timeStamp - wheelAt > 250) { wheelSum = 0; wheelDone = false } // a new gesture
@@ -88,7 +91,7 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
   }, { passive: true })
 
   addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || dragging) return
+    if (e.pointerType === 'mouse' || dragging || inDialog(e)) return
     dragging = true
     pointer = e.pointerId
     lastY = e.clientY
@@ -120,7 +123,7 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
   addEventListener('pointercancel', release)
 
   addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || inDialog(e)) return
     const onControl = (e.target as Element | null)?.closest?.('a, button')
     if (e.key === 'ArrowDown' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey && !onControl)) step(1)
     else if (e.key === 'ArrowUp' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey && !onControl)) step(-1)

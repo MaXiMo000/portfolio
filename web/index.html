@@ -23,7 +23,7 @@
     <noscript>
       <style>
         html, body { overflow: auto; height: auto; }
-        #stage, #gauge, #hint, #theme, #brand, #zoom, #intro { display: none; }
+        #stage, #chapter, #gauge, #hint, #controls, #brand, #zoom, #intro { display: none; }
         #panels { display: grid; gap: 20px; padding: 40px 20px; justify-items: center; }
         .panel { position: static; opacity: 1; visibility: visible; transform: none; }
       </style>
@@ -31,13 +31,26 @@
   </head>
   <body>
     <canvas id="stage" aria-hidden="true"></canvas>
+    <div id="chapter" aria-hidden="true"><p class="count"></p><p class="title"></p></div>
     <main id="panels"><!--panels--></main>
     <nav id="gauge" aria-label="Worlds"><!--gauge--></nav>
     <button id="brand" type="button" aria-label="Ritish Saini, backend and AI engineer: back to the start"><span class="who">Ritish Saini</span><span class="role">Backend and AI engineer</span></button>
     <p id="zoom" aria-hidden="true">×1.0</p>
-    <button id="theme" type="button" aria-label="Switch theme">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" /></svg>
-    </button>
+    <div id="controls">
+      <button id="menu" type="button" aria-haspopup="dialog" aria-controls="index" aria-label="Index of worlds">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg><span>Index</span>
+      </button>
+      <button id="sound" type="button" aria-pressed="false" aria-label="Sound">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10v4M10 7v10M14 9v6M18 11v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+      </button>
+      <button id="theme" type="button" aria-label="Switch theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" /></svg>
+      </button>
+    </div>
+    <dialog id="index" aria-labelledby="index-title">
+      <p class="heading"><span id="index-title">All worlds</span><button class="close" type="button">Close</button></p>
+      <ol class="entries"><!--index--></ol>
+    </dialog>
     <p id="hint" aria-hidden="true">Scroll to dive</p>
     <div id="intro" aria-hidden="true"><p class="name"><span>Ritish Saini</span></p><p class="count">000</p></div>
     <script type="module" src="/src/main.ts"></script>

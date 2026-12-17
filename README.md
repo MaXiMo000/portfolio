@@ -41,7 +41,12 @@ move with parallax, rush past on a dive and show through portals, and the camera
 follows the pointer. The frame goes to the screen through a lens pass: bloom around lights, a zoom
 blur and slight colour fringing that grow with the dive's speed, a vignette and film grain. Panels
 are scrubbed by the scroll too: titles rise in letter by letter as a world arrives and fly past as
-the dive begins.
+the dive begins, and mid-dive the next world's name flies at you.
+
+Hovering a portal draws the camera a little way in, and a click goes through it. The index in the
+corner lists every world; day and night spread from the toggle as a widening circle. An optional
+soundscape, generated in the browser with no audio files, gives each world a chord that crossfades
+into the next on a dive, with wind that rises with the dive's speed.
 
 Only the world on screen and its neighbours hold textures, at full or reduced sharpness; images are
 decoded while their textures are painted, then let go. A theme switch paints the new theme first,
@@ -57,13 +62,15 @@ web/
   src/
     main.ts           wires canvas, scroll, panels, cursor and theme; runs the frame loop
     worlds.ts         the chain of worlds, their motes and each panel's words
-    markup.ts         panels and gauge as HTML, for the build
+    markup.ts         panels, gauge and index as HTML, for the build
     panels.ts         scrubbed panel reveals, the gauge, the zoom readout, and where each portal should sit
     camera.ts         geometry of the endless zoom: portals, dives, handoffs, lens shifts
     engine.ts         the WebGL2 compositor
     motes.ts          each world's floating specks, drawn in its own space
     post.ts           the lens: bloom, zoom blur, fringing, vignette, grain, the opening iris
     cursor.ts         the trailing cursor ring and links that lean towards the pointer
+    menu.ts           the index of every world
+    sound.ts          the optional generated soundscape
     plates.ts         loads a world's plate images and depth maps
     residency.ts      keeps nearby worlds painted and lets go of the rest
     textures.ts       paints part of a plate into a GPU texture
@@ -73,7 +80,7 @@ web/
   public/
     worlds/           the rendered plates, by world
     fonts/            self-hosted woff2
-  tests/              geometry tests (node --test)
+  tests/              geometry and living-layer tests (node --test)
 ```
 
 ## Running it
@@ -87,7 +94,7 @@ npm run dev --prefix web
 |---|---|
 | `npm run build` | typecheck and bundle into `dist/` |
 | `npm run check` | verify the build: every world's panel and plates, links, headers |
-| `npm test` | geometry tests: handoffs, dives, texture coverage |
+| `npm test` | geometry tests (handoffs, dives, texture coverage) and the living layer (motes, zoom readout, chords) |
 | `npm run lint` | oxlint |
 | `npm run fonts` | re-download the self-hosted fonts and regenerate `src/fonts.css` |
 
@@ -105,7 +112,8 @@ Set these in the build environment; `.env.example` lists them.
 - Every word is real HTML, written into the page at build time; the canvas is `aria-hidden`.
 - Without JavaScript or WebGL2 the panels become a plain, scrollable page.
 - `prefers-reduced-motion`: no zoom, no drifting motes, grain or custom cursor; worlds change with a short crossfade.
-- Wheel, touch, arrow keys, Page Up/Down and the gauge all move between worlds.
+- Wheel, touch, arrow keys, Page Up/Down, the gauge and the index all move between worlds; the index is a modal dialog (focus stays inside, Escape closes it).
+- Sound is off until the visitor turns it on.
 
 ## Deploying
 
