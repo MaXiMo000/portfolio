@@ -31,7 +31,7 @@ for (const f of scenes) {
   const id = f.replace(/\.json$/, '')
   const m = JSON.parse(readFileSync(join('src/scenes', f), 'utf8'))
   for (const l of m.layers) {
-    const files = [...Object.values(l.images).flat().map((i) => i.src), ...(l.depth ? [l.depth.src] : [])]
+    const files = [...Object.values(l.images).flat().map((i) => i.src), ...(l.depth ? [l.depth.src] : []), ...(l.clips ?? []).flatMap((c) => Object.values(c.src))]
     for (const src of files) ok(`${id}: ${src} shipped`, existsSync(join(DIST, 'worlds', id, src)))
   }
   ok(`${id}: portal on a real layer`, m.layers[m.portal.layer] !== undefined)
@@ -79,6 +79,7 @@ const headers = existsSync(join(DIST, '_headers')) ? readFileSync(join(DIST, '_h
 ok('_headers shipped', headers.length > 0)
 ok('CSP present', headers.includes('Content-Security-Policy'))
 ok('CSP still default-src none', headers.includes("default-src 'none'"))
+ok('CSP lets the screens play their own loops', headers.includes("media-src 'self'"))
 ok('HSTS present', headers.includes('Strict-Transport-Security'))
 ok('frame-ancestors locked', headers.includes("frame-ancestors 'none'"))
 

@@ -1,6 +1,7 @@
-// Checks the living layer: where each world's motes float (only in free air, nearest last), how the
-// zoom reads, and that every world has its chord.
+// Checks the living layer: where each world's motes float (only in free air, nearest last), where its
+// screen loops play, how the zoom reads, and that every world has its chord.
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { moteData } from '../src/motes.ts'
 import { magnification } from '../src/panels.ts'
@@ -44,5 +45,23 @@ test('every project world has a case study that fits its layout', () => {
     assert.equal(st.how.length, 3, `${w.id}: three steps`)
     assert.equal(st.stats.length, 3, `${w.id}: three numbers`)
     for (const t of st.stats) assert.ok(t.value.length <= 8, `${w.id}: ${t.value} is too long for its tile`)
+  }
+})
+
+test('every screen loop lies on its plate’s base image and clear of the portal', () => {
+  const dir = new URL('../src/scenes/', import.meta.url)
+  for (const f of readdirSync(dir)) {
+    const m = JSON.parse(readFileSync(new URL(f, dir), 'utf8'))
+    m.layers.forEach((l: { name: string; images: Record<string, { src: string; rect: number[] }[]>; clips?: { rect: number[]; src: Record<string, string> }[] }, j: number) => {
+      for (const c of l.clips ?? []) {
+        const [x, y, w, h] = c.rect
+        assert.ok(j !== m.portal.layer, `${f}: ${l.name} holds the portal, whose opening shows the next world`)
+        assert.ok(Object.keys(c.src).length > 0, `${f}: a loop on ${l.name} has no source`)
+        for (const [theme, list] of Object.entries(l.images)) {
+          const [bx, by, bw, bh] = list[0].rect
+          assert.ok(x >= bx && y >= by && x + w <= bx + bw + 1e-6 && y + h <= by + bh + 1e-6, `${f}: a ${theme} loop on ${l.name} runs off its plate`)
+        }
+      }
+    })
   }
 })

@@ -4,7 +4,8 @@
 import type { Span } from './camera.ts'
 import type { Layer, Portal, Theme } from './worlds.ts'
 
-interface Image { src: string; rect: [number, number, number, number] }
+type Box = [number, number, number, number] // x, y, width, height in plate uv
+interface Image { src: string; rect: Box }
 export interface Manifest {
   portal: Portal
   layers: {
@@ -13,6 +14,7 @@ export interface Manifest {
     span: [number, number]
     depth: { src: string; near: number; far: number; inverse?: boolean } | null
     images: Partial<Record<Theme, Image[]>>
+    clips?: { rect: Box; src: Partial<Record<Theme, string>> }[]
   }[]
 }
 
@@ -48,6 +50,7 @@ export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Porta
       span: l.span as Span,
       depth: l.depth ? { url: url(l.depth.src), near: l.depth.near, far: l.depth.far, inverse: l.depth.inverse } : undefined,
       images: (theme) => pick(theme).map((i) => url(i.src)),
+      clips: l.clips?.map(({ rect: [x, y, w, h], src }) => ({ rect: { x, y, w, h }, src: { day: src.day && url(src.day), night: src.night && url(src.night) } })),
       density(r, theme) {
         let best = 0
         for (const im of pick(theme)) {

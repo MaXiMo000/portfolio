@@ -69,7 +69,7 @@ const cursor = engine && !reduced && matchMedia('(pointer: fine)').matches ? cre
 let running = false, last = 0, fade = 0, shownWorld = 0, revealFrom = -1
 const clock0 = performance.now()
 const look = { x: 0, y: 0, tx: 0, ty: 0 }
-const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, pointer: [0, 0], push: 0 }
+const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, pointer: [0, 0], push: 0, live: !reduced }
 let onStage = false, overPortal = false, peek = 0 // the mouse is over the scene, over the portal; how far it peeks in
 
 /** Whether a point (NDC) is inside the portal on screen, while its world rests. */

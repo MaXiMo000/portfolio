@@ -29,6 +29,13 @@ layers (plates) with transparency, for day and for night, plus a small depth map
 sharper crops around the portal. `src/scenes/<world>.json` describes them; the images live in
 `public/worlds/<world>/`.
 
+The screens in the worlds play short loops of the real apps (gameplay filmed from Snazzlebop's TV,
+LabLedger's results, playhead's timeline on the workshop projector). Each loop is relit in
+Blender: three renders of the screen's crop on the plate's own pixel grid (the picture black, white
+and a uv ramp) give how the room lights the glass, how much each pixel gains from the picture and
+which point of the picture it sees, so every frame of footage lands on the screen as Cycles would
+render it, and the plate around it is untouched.
+
 In the browser a small WebGL2 engine (no libraries) draws each plate as a mesh shaped by its depth
 map, so moving the camera gives real parallax. A world's portal is a hole in its plate; the next
 world is drawn through it under the stencil buffer, recursively, scaled so that when the opening
@@ -38,7 +45,8 @@ world is framed so its portal sits clear of the text panel on every screen.
 
 Each world is alive: motes (dust, embers, bubbles, fireflies) float in its own 3D space, so they
 move with parallax, rush past on a dive and show through portals, and the camera breathes and
-follows the pointer. The frame goes to the screen through a lens pass: bloom around lights, a zoom
+follows the pointer. Screen loops play over their plates, in the plate's own uv and depth, so
+they move with the world and show through portals exactly as at their own world. The frame goes to the screen through a lens pass: bloom around lights, a zoom
 blur and slight colour fringing that grow with the dive's speed, a vignette and film grain. Panels
 are scrubbed by the scroll too: titles rise in letter by letter as a world arrives and fly past as
 the dive begins, and mid-dive the next world's name flies at you.
@@ -53,7 +61,8 @@ into the next on a dive, with wind that rises with the dive's speed.
 
 Only the world on screen and its neighbours hold textures, at full or reduced sharpness; images are
 decoded while their textures are painted, then let go. A theme switch paints the new theme first,
-crossfades, then frees the old one.
+crossfades, then frees the old one. A world's loops play only while it is drawn near the camera,
+pause when out of sight and let go of their video with its textures.
 
 ## Project layout
 
@@ -82,7 +91,7 @@ web/
     styles.css, fonts.css
     scenes/           one manifest per world
   public/
-    worlds/           the rendered plates, by world
+    worlds/           the rendered plates and screen loops, by world
     fonts/            self-hosted woff2
   tests/              geometry and living-layer tests (node --test)
 ```
@@ -98,7 +107,7 @@ npm run dev --prefix web
 |---|---|
 | `npm run build` | typecheck and bundle into `dist/` |
 | `npm run check` | verify the build: every world's panel and plates, links, headers |
-| `npm test` | geometry tests (handoffs, dives, texture coverage) and the living layer (motes, zoom readout, chords) |
+| `npm test` | geometry tests (handoffs, dives, texture coverage) and the living layer (motes, screen loops, zoom readout, chords) |
 | `npm run lint` | oxlint |
 | `npm run fonts` | re-download the self-hosted fonts and regenerate `src/fonts.css` |
 
@@ -115,7 +124,8 @@ Set these in the build environment; `.env.example` lists them.
 
 - Every word is real HTML, written into the page at build time; the canvas is `aria-hidden`.
 - Without JavaScript or WebGL2 the panels become a plain, scrollable page, case studies included.
-- `prefers-reduced-motion`: no zoom, no drifting motes, grain or custom cursor; worlds change with a short crossfade.
+- `prefers-reduced-motion`: no zoom, no drifting motes, screen loops, grain or custom cursor; worlds change with a short crossfade.
+- Where a browser refuses to play the loops (a phone saving power, say), the screens show their rendered stills.
 - Wheel, touch, arrow keys, Page Up/Down, the gauge and the index all move between worlds; the index is a modal dialog (focus stays inside, Escape closes it).
 - Sound is off until the visitor turns it on.
 

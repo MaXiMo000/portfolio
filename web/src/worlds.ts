@@ -28,7 +28,14 @@ export interface Layer {
   depth?: { url: string; near: number; far: number; inverse?: boolean } // inverse: the map stores 1 / depth
   images?: (theme: Theme) => string[] // what paint() draws, decoded while it paints
   density?: (r: Rect, theme: Theme) => number // the sharpest its images are over r, in texels per plate height
+  clips?: Clip[]
 }
+
+/**
+ * A short muted loop drawn over the `rect` part of its plate (a screen playing, say), rendered on
+ * the plate's own pixel grid so its edges match the still. A theme without a source shows the still.
+ */
+export interface Clip { rect: Rect; src: Partial<Record<Theme, string>> }
 
 /**
  * The opening into the next world: a hole in plate `layer`, on a plane at depth `z`, in that plate's
