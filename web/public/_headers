@@ -6,6 +6,6 @@
   Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
 
-# Fonts are self-hosted, so the whole policy is same-origin — no third party
-# can be contacted by this page at all. 'unsafe-inline' in style-src is needed
-# only because React sets an inline style attribute on the canvas element.
+# Fonts and images are self-hosted, so the whole policy is same-origin — no third
+# party can be contacted by this page at all. 'unsafe-inline' in style-src covers
+# the style attributes the page sets (each panel's accent colour, panel fades).

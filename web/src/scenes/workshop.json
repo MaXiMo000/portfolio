@@ -1,0 +1,168 @@
+{
+ "portal": {
+  "layer": 2,
+  "z": 1.39,
+  "cx": 0.445914,
+  "cy": 0.559003,
+  "hw": 0.02429,
+  "hh": 0.048579,
+  "r": 0.0,
+  "shape": "ellipse",
+  "detail": [
+   3.0,
+   1.3
+  ]
+ },
+ "layers": [
+  {
+   "name": "room",
+   "z": 1.88,
+   "span": [
+    3.92617,
+    1.9709
+   ],
+   "depth": {
+    "src": "room.depth.png",
+    "near": 1.88,
+    "far": 1.89,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "bench",
+   "z": 1.09,
+   "span": [
+    4.11908,
+    2.05128
+   ],
+   "depth": {
+    "src": "bench.depth.png",
+    "near": 1.09,
+    "far": 2.042449,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/bench.webp",
+      "rect": [
+       0.106222,
+       0.158416,
+       0.849014,
+       0.841584
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/bench.webp",
+      "rect": [
+       0.106222,
+       0.158416,
+       0.849014,
+       0.841584
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loupe",
+   "z": 1.36462,
+   "span": [
+    4.02,
+    2.01
+   ],
+   "depth": {
+    "src": "loupe.depth.png",
+    "near": 1.364618,
+    "far": 1.406883,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/loupe.webp",
+      "rect": [
+       0.398951,
+       0.436067,
+       0.078508,
+       0.242907
+      ]
+     },
+     {
+      "src": "night/loupe.x3.webp",
+      "rect": [
+       0.399403,
+       0.436834,
+       0.077765,
+       0.24115
+      ]
+     },
+     {
+      "src": "night/loupe.x1.3.webp",
+      "rect": [
+       0.414337,
+       0.49585,
+       0.05162,
+       0.126306
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/loupe.webp",
+      "rect": [
+       0.398951,
+       0.436067,
+       0.078508,
+       0.242907
+      ]
+     },
+     {
+      "src": "day/loupe.x3.webp",
+      "rect": [
+       0.399403,
+       0.436834,
+       0.077765,
+       0.24115
+      ]
+     },
+     {
+      "src": "day/loupe.x1.3.webp",
+      "rect": [
+       0.414337,
+       0.49585,
+       0.05162,
+       0.126306
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

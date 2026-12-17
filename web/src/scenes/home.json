@@ -1,0 +1,272 @@
+{
+ "portal": {
+  "layer": 3,
+  "z": 13.47,
+  "cx": 0.526638,
+  "cy": 0.515222,
+  "hw": 0.013699,
+  "hh": 0.032473,
+  "r": 0.000127,
+  "shape": "rect",
+  "detail": [
+   3.0,
+   1.3
+  ]
+ },
+ "layers": [
+  {
+   "name": "sky",
+   "z": 150.0,
+   "span": [
+    3.69233,
+    1.87347
+   ],
+   "depth": null,
+   "images": {
+    "night": [
+     {
+      "src": "night/sky.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       0.770225
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/sky.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       0.770225
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "hills",
+   "z": 31.78493,
+   "span": [
+    3.81255,
+    1.92356
+   ],
+   "depth": {
+    "src": "hills.depth.png",
+    "near": 31.784946,
+    "far": 169.260361,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/hills.webp",
+      "rect": [
+       0.0,
+       0.307474,
+       1.0,
+       0.240049
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/hills.webp",
+      "rect": [
+       0.0,
+       0.307474,
+       1.0,
+       0.240049
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "garden",
+   "z": 1.7928,
+   "span": [
+    4.86,
+    2.36
+   ],
+   "depth": {
+    "src": "garden.depth.png",
+    "near": 1.792804,
+    "far": 33.465366,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/garden.webp",
+      "rect": [
+       0.0,
+       0.329692,
+       1.0,
+       0.670308
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/garden.webp",
+      "rect": [
+       0.0,
+       0.329692,
+       1.0,
+       0.670308
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "window",
+   "z": 13.47,
+   "span": [
+    4.02,
+    2.01
+   ],
+   "depth": null,
+   "images": {
+    "night": [
+     {
+      "src": "night/window.webp",
+      "rect": [
+       0.507967,
+       0.475709,
+       0.037699,
+       0.077342
+      ]
+     },
+     {
+      "src": "night/window.x3.webp",
+      "rect": [
+       0.508459,
+       0.476787,
+       0.036815,
+       0.075195
+      ]
+     },
+     {
+      "src": "night/window.x1.3.webp",
+      "rect": [
+       0.5095,
+       0.47702,
+       0.034947,
+       0.074838
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/window.webp",
+      "rect": [
+       0.507967,
+       0.475709,
+       0.037699,
+       0.077342
+      ]
+     },
+     {
+      "src": "day/window.x3.webp",
+      "rect": [
+       0.508459,
+       0.476787,
+       0.036815,
+       0.075195
+      ]
+     },
+     {
+      "src": "day/window.x1.3.webp",
+      "rect": [
+       0.5095,
+       0.47702,
+       0.034947,
+       0.074838
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "porch",
+   "z": 12.19688,
+   "span": [
+    4.05868,
+    2.02612
+   ],
+   "depth": {
+    "src": "porch.depth.png",
+    "near": 12.196869,
+    "far": 13.565925,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/porch.webp",
+      "rect": [
+       0.337247,
+       0.521404,
+       0.305294,
+       0.099884
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/porch.webp",
+      "rect": [
+       0.337247,
+       0.521404,
+       0.305294,
+       0.099884
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "fence",
+   "z": 4.54027,
+   "span": [
+    4.72789,
+    2.30495
+   ],
+   "depth": {
+    "src": "fence.depth.png",
+    "near": 4.54027,
+    "far": 6.21538,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/fence.webp",
+      "rect": [
+       0.0,
+       0.323051,
+       1.0,
+       0.446102
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/fence.webp",
+      "rect": [
+       0.0,
+       0.323051,
+       1.0,
+       0.446102
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

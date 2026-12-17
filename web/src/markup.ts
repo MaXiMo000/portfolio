@@ -1,0 +1,81 @@
+// The page's words as HTML, written into index.html at build time so every word is there before any
+// script runs (search engines, link previews, no JavaScript). The page script then brings them to life.
+import type { Story, World } from './worlds.ts'
+
+const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#39' })[c]};`)
+const pad = (i: number) => String(i).padStart(2, '0')
+/** When a part of a panel starts to arrive, as a share of the panel's arrival (see styles.css). */
+const at = (d: number) => `--d:${d.toFixed(3)}`
+
+/** A title split for its reveal: each word stays whole, and its letters rise one after another. */
+function letters(title: string) {
+  const n = title.length
+  let i = 0
+  return title.split(' ').map((word) => {
+    const chars = [...word].map((c) => `<span class="c" style="${at((i++ / n) * 0.4)}">${escape(c)}</span>`).join('')
+    i++ // the space
+    return `<span class="w">${chars}</span>`
+  }).join(' ')
+}
+
+const ARROW = '<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 8.5l5-5M4.5 3.5h4v4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+/** A world's links; the label names the world too, since "Code" appears in several places. */
+const linksHTML = (w: World) => w.panel.links.map((l) =>
+  `<a href="${escape(l.href)}" aria-label="${escape(`${l.label} · ${w.panel.title}`)}"><span>${escape(l.label)}</span>${ARROW}</a>`).join('')
+
+/** A case study's body: in its panel for readers without JavaScript, and in the case-study dialog. */
+export function storyHTML(s: Story) {
+  const list = (items: string[]) => items.map((x) => `<li>${escape(x)}</li>`).join('')
+  return `<div class="story-body">`
+    + `<section class="story-problem"><h3>The problem</h3><p>${escape(s.problem)}</p></section>`
+    + `<section class="story-how"><h3>How it works</h3><ol>${list(s.how)}</ol></section>`
+    + (s.tools ? `<section class="story-tools"><h3>The tools</h3><ul>${s.tools.map((t) => `<li><b>${escape(t.name)}</b> ${escape(t.line)}</li>`).join('')}</ul></section>` : '')
+    + `<section class="story-stats"><h3>In numbers</h3><dl>${s.stats.map((t) => `<div><dt>${escape(t.label)}</dt><dd>${escape(t.value)}</dd></div>`).join('')}</dl></section>`
+    + `<section class="story-stack"><h3>Built with</h3><ul>${list(s.stack)}</ul></section>`
+    + `</div>`
+}
+
+/** The case-study dialog for world i, with the case studies before and after it. */
+export function caseHTML(worlds: World[], i: number, prev: number, next: number) {
+  const w = worlds[i]
+  return `<article class="case" style="--accent:${w.color}">`
+    + `<header class="case-head"><p class="case-kicker">${pad(i + 1)} / ${pad(worlds.length)} · Case study</p><button class="close" type="button">Close</button></header>`
+    + `<div class="case-grid"><div class="case-intro"><h2 id="case-title">${escape(w.panel.title)}</h2>`
+    + `<p class="line">${escape(w.panel.line)}</p><p class="links">${linksHTML(w)}</p></div>${storyHTML(w.panel.story!)}</div>`
+    + `<footer class="case-foot"><button type="button" data-world="${prev}"><span aria-hidden="true">←</span> ${escape(worlds[prev].panel.title)}</button>`
+    + `<button type="button" data-world="${next}">${escape(worlds[next].panel.title)} <span aria-hidden="true">→</span></button></footer></article>`
+}
+
+/** One panel per world: where it is, its title, line, proof and links, and its case study if it has one. */
+export function panelsHTML(worlds: World[]) {
+  return worlds.map((w, i) => {
+    const title = i === 0 ? 'h1' : 'h2'
+    const proof = w.panel.proof.length
+      ? `<ul class="proof">${w.panel.proof.map((p, k) => `<li style="${at(0.36 + k * 0.08)}">${escape(p)}</li>`).join('')}</ul>`
+      : ''
+    const more = w.panel.story ? `<button class="more" type="button" data-story="${i}">Case study</button>` : ''
+    const links = w.panel.links.length || more ? `<p class="links" style="${at(0.5)}">${more}${linksHTML(w)}</p>` : ''
+    const story = w.panel.story ? `<div class="story">${storyHTML(w.panel.story)}</div>` : ''
+    return `<section class="panel" style="--accent:${w.color}" data-n="${pad(i + 1)}" aria-labelledby="world-${w.id}">`
+      + `<p class="kicker"><span class="count">${pad(i + 1)} / ${pad(worlds.length)}</span>`
+      // the place name decodes on arrival (panels.ts); screen readers get it whole
+      + `<span class="place"><span class="sr">${escape(w.place)}</span><span aria-hidden="true">${escape(w.place)}</span></span></p>`
+      + `<${title} class="title" id="world-${w.id}"><span class="sr">${escape(w.panel.title)}</span><span aria-hidden="true">${letters(w.panel.title)}</span></${title}>`
+      + `<p class="line" style="${at(0.24)}">${escape(w.panel.line)}</p>${proof}${links}${story}</section>`
+  }).join('\n')
+}
+
+/** The index: one entry per world, to warp there. */
+export function indexHTML(worlds: World[]) {
+  return worlds.map((w, i) =>
+    `<li><button class="entry" type="button" data-world="${i}" style="--accent:${w.color};--i:${i}">`
+    + `<span class="num">${pad(i + 1)}</span><span class="name">${escape(w.panel.title)}</span><span class="where">${escape(w.place)}</span></button></li>`).join('')
+}
+
+/** The gauge: one ring per world, to warp there. */
+export function gaugeHTML(worlds: World[]) {
+  return worlds.map((w) =>
+    `<button class="ring" type="button" style="--accent:${w.color}" aria-label="${escape(w.panel.title)}">`
+    + `<span class="ring-label" aria-hidden="true">${escape(w.panel.title)}</span></button>`).join('')
+}
