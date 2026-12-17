@@ -13,6 +13,7 @@ export interface Lens {
   grain: number
   seed: number // changes the grain; keep it fixed for a still frame
   reveal: number // 0 dark, 1 fully open
+  exposure: number // 1 as rendered; more brightens the whole frame
 }
 
 export interface Post {
@@ -85,6 +86,7 @@ uniform float u_vignette;
 uniform float u_grain;
 uniform float u_seed;
 uniform float u_reveal;
+uniform float u_exposure;
 uniform vec2 u_aspect; // width over height, and 1
 out vec4 o;
 
@@ -116,7 +118,7 @@ void main() {
   } else {
     c = fringed(d, 1.0);
   }
-  c += texture(u_bloom, v_uv).rgb * u_glow;
+  c = c * u_exposure + texture(u_bloom, v_uv).rgb * u_glow;
   float r = length((v_uv - 0.5) * u_aspect) / length(0.5 * u_aspect); // 0 at the centre, 1 in a corner
   c *= 1.0 - u_vignette * smoothstep(0.3, 1.05, r);
   float open = u_reveal * 1.35;
@@ -190,7 +192,7 @@ export function createPost(gl: WebGL2RenderingContext): Post {
       loc = {}
       down = program(DOWN, ['src', 'texel', 'threshold'], 'down.')
       up = program(UP, ['src', 'texel'], 'up.')
-      lens = program(LENS, ['scene', 'bloom', 'center', 'streak', 'fringe', 'glow', 'vignette', 'grain', 'seed', 'reveal', 'aspect'], 'lens.')
+      lens = program(LENS, ['scene', 'bloom', 'center', 'streak', 'fringe', 'glow', 'vignette', 'grain', 'seed', 'reveal', 'exposure', 'aspect'], 'lens.')
       gl.useProgram(lens)
       gl.uniform1i(loc['lens.scene'], 0)
       gl.uniform1i(loc['lens.bloom'], 1)
@@ -252,6 +254,7 @@ export function createPost(gl: WebGL2RenderingContext): Post {
       gl.uniform1f(loc['lens.grain'], l.grain)
       gl.uniform1f(loc['lens.seed'], l.seed)
       gl.uniform1f(loc['lens.reveal'], l.reveal)
+      gl.uniform1f(loc['lens.exposure'], l.exposure)
       gl.uniform2f(loc['lens.aspect'], width / height, 1)
       pass(null, width, height)
       // let go of the targets, so the next frame never samples what it draws into

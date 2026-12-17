@@ -26,6 +26,8 @@
         #stage, #chapter, #gauge, #hint, #controls, #brand, #zoom, #intro { display: none; }
         #panels { display: grid; gap: 20px; padding: 40px 20px; justify-items: center; }
         .panel { position: static; opacity: 1; visibility: visible; transform: none; }
+        .panel .more { display: none; }
+        .panel .story { display: block; margin-top: 26px; }
       </style>
     </noscript>
   </head>
@@ -51,6 +53,7 @@
       <p class="heading"><span id="index-title">All worlds</span><button class="close" type="button">Close</button></p>
       <ol class="entries"><!--index--></ol>
     </dialog>
+    <dialog id="case" aria-labelledby="case-title"></dialog>
     <p id="hint" aria-hidden="true">Scroll to dive</p>
     <div id="intro" aria-hidden="true"><p class="name"><span>Ritish Saini</span></p><p class="count">000</p></div>
     <script type="module" src="/src/main.ts"></script>

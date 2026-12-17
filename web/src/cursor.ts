@@ -40,7 +40,7 @@ export function createCursor(root: HTMLElement) {
     const hit = (e.target as Element | null)?.closest?.<HTMLElement>('a, button') ?? null
     el.classList.toggle('over', hit !== null)
     // a link keeps leaning while the pointer is a little way out, so it does not snap back at its edge
-    let near: HTMLElement | null = hit?.matches('.links a') ? hit : null
+    let near: HTMLElement | null = hit?.matches('.links a, .links .more') ? hit : null
     if (!near && leaning) {
       const b = leaning.getBoundingClientRect()
       if (e.clientX > b.left - REACH && e.clientX < b.right + REACH && e.clientY > b.top - REACH && e.clientY < b.bottom + REACH) near = leaning

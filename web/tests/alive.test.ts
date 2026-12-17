@@ -35,3 +35,14 @@ test('the zoom reads as a magnification', () => {
 test('every world has a four-note chord', () => {
   for (const w of WORLDS) assert.equal(CHORDS[w.id]?.length, 4, `${w.id} has no chord`)
 })
+
+test('every project world has a case study that fits its layout', () => {
+  for (const w of WORLDS) {
+    const st = w.panel.story
+    if (w.id === 'desk' || w.id === 'home') continue // the opening and the experience panel have none
+    assert.ok(st, `${w.id} has no case study`)
+    assert.equal(st.how.length, 3, `${w.id}: three steps`)
+    assert.equal(st.stats.length, 3, `${w.id}: three numbers`)
+    for (const t of st.stats) assert.ok(t.value.length <= 8, `${w.id}: ${t.value} is too long for its tile`)
+  }
+})

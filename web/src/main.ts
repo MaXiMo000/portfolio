@@ -11,6 +11,7 @@ import { createPanels } from './panels.ts'
 import { loadDepths } from './plates.ts'
 import { createResidency } from './residency.ts'
 import { createSound } from './sound.ts'
+import { createStories } from './story.ts'
 import { WORLDS, type Theme } from './worlds.ts'
 
 const THEME_FADE = 0.3 // seconds
@@ -198,6 +199,7 @@ else {
   }, 50)
 
   document.querySelector('#brand')!.addEventListener('click', () => go(0))
+  createStories(document.querySelector<HTMLDialogElement>('#case')!, document.querySelector('#panels')!, WORLDS, go)
   createMenu(document.querySelector<HTMLDialogElement>('#index')!, document.querySelector('#menu')!, () => wrap(Math.floor(scroll!.pos), WORLDS.length), go)
   const soundButton = document.querySelector<HTMLButtonElement>('#sound')!
   soundButton.addEventListener('click', () => soundButton.setAttribute('aria-pressed', String(sound.toggle())))

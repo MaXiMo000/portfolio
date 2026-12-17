@@ -29,6 +29,9 @@ const MOTE_DEPTH = 2 // motes are drawn this many portals deep; past that they a
 const LENS = { day: { bloom: 0.22, threshold: 0.82, vignette: 0.18, grain: 0.03 }, night: { bloom: 0.7, threshold: 0.6, vignette: 0.32, grain: 0.045 } }
 const STREAK = 0.014 // zoom blur per unit of zoom speed (log-scale per second)
 const MAX_STREAK = 0.12
+// Passing through a portal at speed, light floods in: within this much scroll of a handoff, at full
+// strength from this zoom speed up.
+const THRESHOLD = 0.045, THRESHOLD_SPEED = 2.5
 
 // A plate's uv is a direction from its world's start camera; its depth map says how far along it
 // the surface lies, so the mesh takes the scene's real shape and moves with true parallax.
@@ -372,7 +375,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
   }
   const onScreen: PortalOnScreen = { x: 0, y: 0, rx: 0, ry: 0, ellipse: false }
   let dive = 0, lastSpeed = 0 // the root world's dive progress, and how fast it zooms
-  const lens = { center: [0.5, 0.5] as [number, number], streak: 0, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1 }
+  const lens = { center: [0.5, 0.5] as [number, number], streak: 0, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1, exposure: 1 }
   const frames: Frame[] = Array.from({ length: MAX_DEPTH + 1 }, () => ({ x: 0, y: 0, z: 0, s: 1 }))
   const xf = { sx: 0, sy: 0, ox: 0, oy: 0, w: 0 }
 
@@ -601,8 +604,10 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     drawWorld(i, frames[0], 0, 0)
 
     lens.fringe = 0.0012 + 0.1 * lens.streak
-    lens.bloom = mix(LENS.day.bloom, LENS.night.bloom, night)
-    lens.threshold = mix(LENS.day.threshold, LENS.night.threshold, night)
+    const h = Math.min(f, 1 - f) / THRESHOLD, flood = Math.exp(-h * h) * Math.min(1, speed / THRESHOLD_SPEED) // the same either side of a handoff
+    lens.exposure = 1 + 0.18 * flood
+    lens.bloom = mix(LENS.day.bloom, LENS.night.bloom, night) + 0.7 * flood
+    lens.threshold = mix(LENS.day.threshold, LENS.night.threshold, night) - 0.25 * flood
     lens.vignette = mix(LENS.day.vignette, LENS.night.vignette, night)
     lens.grain = fx.grain ? mix(LENS.day.grain, LENS.night.grain, night) : 0
     lens.seed = Math.floor(fx.time * 24) % 1000 // grain at film's 24 frames a second

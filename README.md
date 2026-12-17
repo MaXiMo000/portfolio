@@ -43,7 +43,10 @@ blur and slight colour fringing that grow with the dive's speed, a vignette and 
 are scrubbed by the scroll too: titles rise in letter by letter as a world arrives and fly past as
 the dive begins, and mid-dive the next world's name flies at you.
 
-Hovering a portal draws the camera a little way in, and a click goes through it. The index in the
+Every project has a case study (the problem, how it works, its numbers and stack), opened from its
+panel over its world, with every figure taken from the project's own repository. Hovering a portal
+draws the camera a little way in, and a click goes through it; passing through at speed floods the
+frame with light. The index in the
 corner lists every world; day and night spread from the toggle as a widening circle. An optional
 soundscape, generated in the browser with no audio files, gives each world a chord that crossfades
 into the next on a dive, with wind that rises with the dive's speed.
@@ -62,7 +65,7 @@ web/
   src/
     main.ts           wires canvas, scroll, panels, cursor and theme; runs the frame loop
     worlds.ts         the chain of worlds, their motes and each panel's words
-    markup.ts         panels, gauge and index as HTML, for the build
+    markup.ts         panels, case studies, gauge and index as HTML
     panels.ts         scrubbed panel reveals, the gauge, the zoom readout, and where each portal should sit
     camera.ts         geometry of the endless zoom: portals, dives, handoffs, lens shifts
     engine.ts         the WebGL2 compositor
@@ -70,6 +73,7 @@ web/
     post.ts           the lens: bloom, zoom blur, fringing, vignette, grain, the opening iris
     cursor.ts         the trailing cursor ring and links that lean towards the pointer
     menu.ts           the index of every world
+    story.ts          the case-study dialog
     sound.ts          the optional generated soundscape
     plates.ts         loads a world's plate images and depth maps
     residency.ts      keeps nearby worlds painted and lets go of the rest
@@ -110,7 +114,7 @@ Set these in the build environment; `.env.example` lists them.
 ## Accessibility and fallbacks
 
 - Every word is real HTML, written into the page at build time; the canvas is `aria-hidden`.
-- Without JavaScript or WebGL2 the panels become a plain, scrollable page.
+- Without JavaScript or WebGL2 the panels become a plain, scrollable page, case studies included.
 - `prefers-reduced-motion`: no zoom, no drifting motes, grain or custom cursor; worlds change with a short crossfade.
 - Wheel, touch, arrow keys, Page Up/Down, the gauge and the index all move between worlds; the index is a modal dialog (focus stays inside, Escape closes it).
 - Sound is off until the visitor turns it on.
