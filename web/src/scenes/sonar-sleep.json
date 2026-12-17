@@ -1,0 +1,264 @@
+{
+ "portal": {
+  "layer": 4,
+  "z": 2.674,
+  "cx": 0.468051,
+  "cy": 0.564936,
+  "hw": 0.003834,
+  "hh": 0.009968,
+  "r": 0.000511,
+  "shape": "rect",
+  "detail": [
+   21.87,
+   8.1,
+   3.0,
+   1.3
+  ]
+ },
+ "layers": [
+  {
+   "name": "outside",
+   "z": 6.90159,
+   "span": [
+    3.79951,
+    1.91813
+   ],
+   "depth": {
+    "src": "outside.depth.png",
+    "near": 6.901589,
+    "far": 120.000008,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/outside.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       0.769857
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/outside.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       0.769857
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "room",
+   "z": 1.2613,
+   "span": [
+    4.42803,
+    2.18001
+   ],
+   "depth": {
+    "src": "room.depth.png",
+    "near": 1.261298,
+    "far": 3.163426,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "bed",
+   "z": 2.06941,
+   "span": [
+    4.12507,
+    2.05378
+   ],
+   "depth": {
+    "src": "bed.depth.png",
+    "near": 2.069408,
+    "far": 2.993331,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/bed.webp",
+      "rect": [
+       0.082765,
+       0.441232,
+       0.344129,
+       0.373146
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/bed.webp",
+      "rect": [
+       0.082765,
+       0.441232,
+       0.344129,
+       0.373146
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "nightstand",
+   "z": 2.59883,
+   "span": [
+    4.03039,
+    2.01433
+   ],
+   "depth": {
+    "src": "nightstand.depth.png",
+    "near": 2.598831,
+    "far": 2.995368,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/nightstand.webp",
+      "rect": [
+       0.38961,
+       0.447246,
+       0.117077,
+       0.314585
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/nightstand.webp",
+      "rect": [
+       0.423338,
+       0.459659,
+       0.075984,
+       0.302172
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "glass",
+   "z": 2.674,
+   "span": [
+    4.02,
+    2.01
+   ],
+   "depth": {
+    "src": "glass.depth.png",
+    "near": 2.674,
+    "far": 2.70157,
+    "inverse": true
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/glass.webp",
+      "rect": [
+       0.463272,
+       0.545667,
+       0.010494,
+       0.032258
+      ]
+     },
+     {
+      "src": "night/glass.x21.87.webp",
+      "rect": [
+       0.463665,
+       0.546031,
+       0.009709,
+       0.031167
+      ]
+     },
+     {
+      "src": "night/glass.x8.1.webp",
+      "rect": [
+       0.463808,
+       0.54658,
+       0.009337,
+       0.030278
+      ]
+     },
+     {
+      "src": "night/glass.x3.webp",
+      "rect": [
+       0.456549,
+       0.546736,
+       0.008273,
+       0.029974
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/glass.webp",
+      "rect": [
+       0.463272,
+       0.545667,
+       0.010494,
+       0.032258
+      ]
+     },
+     {
+      "src": "day/glass.x21.87.webp",
+      "rect": [
+       0.463665,
+       0.546031,
+       0.009709,
+       0.031167
+      ]
+     },
+     {
+      "src": "day/glass.x8.1.webp",
+      "rect": [
+       0.463808,
+       0.54658,
+       0.009337,
+       0.030278
+      ]
+     },
+     {
+      "src": "day/glass.x3.webp",
+      "rect": [
+       0.456549,
+       0.546736,
+       0.008273,
+       0.029974
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

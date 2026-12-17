@@ -14,7 +14,7 @@
   status = 301
   force  = true
 
-# Umami, proxied so analytics stay same-origin (see web/prerender.js).
+# Umami, proxied so analytics stay same-origin (see web/vite.config.ts).
 [[redirects]]
   from   = "/u/script.js"
   to     = "https://cloud.umami.is/script.js"

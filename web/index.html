@@ -2,31 +2,41 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#08090C" />
-    <meta property="og:title" content="Ritish Saini — instruments of resolution" />
-    <meta property="og:description" content="Six systems that take input nobody vetted and refuse to guess about the parts they can't resolve." />
-    <meta property="og:image" content="__SITE__/og.png" />
+    <meta name="theme-color" content="#0b0b10" />
+    <title>Ritish Saini · Backend and AI engineer</title>
+    <meta name="description" content="Backend and AI engineer building systems that refuse to guess. One endless zoom through the work: Snazzlebop, sonar-sleep, petri, LabLedger, arcanum, firedrill, AniNest and the proof tools." />
+    <meta property="og:title" content="Ritish Saini · Backend and AI engineer" />
+    <meta property="og:description" content="One endless zoom through the work, every world rendered: a game show, a sleep sonar, a living rock pool, a lab, a database vault, a backup drill, a night market and a workshop of proof tools." />
+    <meta property="og:image" content="__SITE__/og.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="__SITE__/" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="__SITE__/og.png" />
+    <meta name="twitter:image" content="__SITE__/og.jpg" />
     <link rel="canonical" href="__SITE__/" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Ritish Saini","url":"__SITE__/","jobTitle":"Software Engineer","sameAs":["https://github.com/MaXiMo000","https://www.linkedin.com/in/ritish-saini-2540a5253"]}</script>
-    <title>Ritish Saini — instruments of resolution</title>
-    <meta name="description" content="Six systems that take input nobody vetted — and refuse to guess about the parts they can't resolve. Python, FastAPI, GenAI/LLM, PostgreSQL." />
-    <link rel="preload" as="font" type="font/woff2" crossorigin
-      href="/fonts/archivo-var-latin.woff2" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin
-      href="/fonts/jetbrains-mono-400-latin.woff2" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin
-      href="/fonts/instrument-serif-italic-400-latin.woff2" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Ritish Saini","url":"__SITE__/","jobTitle":"Backend and AI engineer","sameAs":["https://github.com/MaXiMo000","https://www.linkedin.com/in/ritish-saini-2540a5253"]}</script>
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/archivo-var-latin.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-serif-italic-400-latin.woff2" />
+    <noscript>
+      <style>
+        html, body { overflow: auto; height: auto; }
+        #stage, #gauge, #hint, #theme { display: none; }
+        #panels { display: grid; gap: 20px; padding: 40px 20px; justify-items: center; }
+        .panel { position: static; opacity: 1; visibility: visible; transform: none; }
+      </style>
+    </noscript>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <main id="panels"><!--panels--></main>
+    <nav id="gauge" aria-label="Worlds"><!--gauge--></nav>
+    <button id="theme" type="button" aria-label="Switch theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" /></svg>
+    </button>
+    <p id="hint" aria-hidden="true">Scroll to dive</p>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

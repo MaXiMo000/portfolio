@@ -2,63 +2,79 @@
 // clean, each dive is smooth, and textures cover everything the camera can see.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { TAN, cameraAt, diveProgress, geometry, nest, plateHeight, plateWidth, visibleRect } from '../src/worlds/camera.ts'
-import { WORLDS } from '../src/worlds/worlds.ts'
+import { cameraAt, diveProgress, geometries, nest, plateHeight, plateWidth, visibleRect, type Aim } from '../src/camera.ts'
+import { WORLDS } from '../src/worlds.ts'
 
 const ASPECTS = [0.46, 0.75, 1, 1.6, 1.78, 2.4]
 // Where panels push portals on screen: none, above a phone's bottom sheet, beside a side panel, and the furthest reach.
-const AIMS = [undefined, { x: 0, y: 0.5 }, { x: 0.35, y: 0 }, { x: -1, y: 1 }]
-const shapes = () => ASPECTS.flatMap((aspect) => AIMS.map((aim) => ({ aspect, aim })))
+const AIMS: (Aim | undefined)[] = [undefined, { x: 0, y: 0.5 }, { x: 0.35, y: 0 }, { x: -1, y: 1 }]
+const shapes = () => ASPECTS.flatMap((aspect) => AIMS.map((aim) => ({ aspect, aims: WORLDS.map(() => aim) })))
+const view = () => ({ x: 0, y: 0, z: 0, u: 0, v: 0 })
 
 test('at the handoff the whole view lies inside the opening', () => {
-  for (const aspect of ASPECTS) {
-    for (const w of WORLDS) {
-      const g = geometry(w, aspect), p = w.portal
+  for (const { aspect, aims } of shapes()) {
+    geometries(WORLDS, aspect, aims).forEach((g, i) => {
+      const w = WORLDS[i], p = w.portal
       const r = p.r * (g.a / p.hw) // corner radius in world units
-      const X = g.dh * TAN * aspect, Y = g.dh * TAN // the view's half size on the portal plane
-      const edge: [number, number][] = []
-      for (let i = 0; i <= 16; i++) {
-        const s = -1 + i / 8
-        edge.push([s * X, Y], [s * X, -Y], [X, s * Y], [-X, s * Y])
-      }
-      for (const [x, y] of edge) {
-        const inside = p.shape === 'ellipse'
-          ? (x / g.a) ** 2 + (y / g.b) ** 2 < 1
-          : Math.abs(x) <= g.a - r || Math.abs(y) <= g.b - r || Math.hypot(Math.abs(x) - (g.a - r), Math.abs(y) - (g.b - r)) < r
-        assert.ok(inside && Math.abs(x) < g.a && Math.abs(y) < g.b, `${w.id} at ${aspect}: (${x}, ${y}) is outside`)
-      }
-    }
-  }
-})
-
-test('each world starts exactly where the one before it hands off', () => {
-  for (const { aspect, aim } of shapes()) {
-    const geoms = WORLDS.map((w) => geometry(w, aspect, aim))
-    geoms.forEach((g, i) => {
-      const next = geoms[(i + 1) % geoms.length]
-      const end = cameraAt(g, 1, 0, 0, { x: 0, y: 0, z: 0 })
-      const p = nest({ x: 0, y: 0, z: 0, s: 1 }, g, next, { x: 0, y: 0, z: 0, s: 1 })
-      const start = cameraAt(next, 0, 0, 0, { x: 0, y: 0, z: 0 })
-      for (const axis of ['x', 'y', 'z'] as const) {
-        assert.ok(Math.abs(p[axis] + p.s * start[axis] - end[axis]) < 1e-12, `${WORLDS[i].id} at ${aspect} aim ${JSON.stringify(aim)}: ${axis} is off`)
+      for (let k = 0; k <= 64; k++) {
+        const s = -1 + k / 32
+        for (const [nu, nv] of [[s, 1], [s, -1], [1, s], [-1, s]]) {
+          // a point on the screen's edge, on the portal plane, relative to the portal's centre
+          const x = g.dh * g.vt * aspect * (nu - g.eu), y = g.dh * g.vt * (nv - g.ev)
+          const inside = g.ellipse
+            ? (x / g.a) ** 2 + (y / g.b) ** 2 < 1
+            : Math.abs(x) <= g.a - r || Math.abs(y) <= g.b - r || Math.hypot(Math.abs(x) - (g.a - r), Math.abs(y) - (g.b - r)) < r
+          assert.ok(inside && Math.abs(x) < g.a && Math.abs(y) < g.b, `${w.id} at ${aspect}: (${x}, ${y}) is outside`)
+        }
       }
     })
   }
 })
 
-test('every foreground plate is behind the camera at the handoff', () => {
-  for (const aspect of ASPECTS) {
-    for (const w of WORLDS) {
-      const g = geometry(w, aspect)
-      assert.ok(g.zp - g.dh > g.near, `${w.id} at ${aspect}: the nearest plate is still in view`)
-    }
+test('each world starts exactly where the one before it hands off', () => {
+  for (const { aspect, aims } of shapes()) {
+    const geoms = geometries(WORLDS, aspect, aims)
+    geoms.forEach((g, i) => {
+      const next = geoms[(i + 1) % geoms.length]
+      const end = cameraAt(g, 1, 0, 0, view())
+      const p = nest({ x: 0, y: 0, z: 0, s: 1 }, g, next, { x: 0, y: 0, z: 0, s: 1 })
+      const start = cameraAt(next, 0, 0, 0, view())
+      for (const axis of ['x', 'y', 'z'] as const) {
+        assert.ok(Math.abs(p[axis] + p.s * start[axis] - end[axis]) < 1e-12, `${WORLDS[i].id} at ${aspect}: ${axis} is off`)
+      }
+      assert.ok(Math.abs(end.u - start.u) < 1e-12 && Math.abs(end.v - start.v) < 1e-12, `${WORLDS[i].id} at ${aspect}: the lens shift jumps`)
+    })
+  }
+})
+
+test('every plate in front of the portal has faded out by the handoff', () => {
+  for (const { aspect, aims } of shapes()) {
+    geometries(WORLDS, aspect, aims).forEach((g, i) => {
+      const w = WORLDS[i]
+      for (const l of w.layers.slice(w.portal.layer + 1)) {
+        // the engine fades a foreground plate out once 85% of the way to it
+        assert.ok(l.z - (g.zp - g.dh) <= 0.15 * l.z, `${w.id} at ${aspect}: a plate at ${l.z} still shows`)
+      }
+    })
+  }
+})
+
+test('every start view stays on all of its plates', () => {
+  for (const { aspect, aims } of shapes()) {
+    geometries(WORLDS, aspect, aims).forEach((g, i) => {
+      for (const l of WORLDS[i].layers) {
+        const e = 1e-9, tan = Math.tan((20 * Math.PI) / 180)
+        assert.ok(g.vt * aspect * (1 + Math.abs(g.su)) <= tan * l.span[0] + e, `${WORLDS[i].id} at ${aspect}: start view runs off a plate across`)
+        assert.ok(g.vt * (1 + Math.abs(g.sv)) <= tan * l.span[1] + e, `${WORLDS[i].id} at ${aspect}: start view runs off a plate up or down`)
+      }
+    })
   }
 })
 
 test('dives rise steadily and carry their speed across each handoff', () => {
   const h = 1e-6
-  for (const { aspect, aim } of shapes()) {
-    const geoms = WORLDS.map((w) => geometry(w, aspect, aim))
+  for (const { aspect, aims } of shapes()) {
+    const geoms = geometries(WORLDS, aspect, aims)
     geoms.forEach((g, i) => {
       assert.equal(diveProgress(0, g), 0)
       assert.ok(Math.abs(diveProgress(1, g) - 1) < 1e-12)
@@ -72,15 +88,16 @@ test('dives rise steadily and carry their speed across each handoff', () => {
 })
 
 test('textures cover the whole start view, as far as the plate reaches', () => {
-  for (const { aspect, aim } of shapes()) {
-    const geoms = WORLDS.map((w) => geometry(w, aspect, aim))
+  for (const { aspect, aims } of shapes()) {
+    const geoms = geometries(WORLDS, aspect, aims)
     WORLDS.forEach((w, j) => {
-      for (const { z } of w.layers) {
-        const r = visibleRect(geoms, j, z, aspect), W = plateWidth(z), H = plateHeight(z), e = 1e-12
-        const sx = geoms[j].sx
-        const u0 = Math.max(0, 0.5 + (sx - TAN * aspect * z) / W), u1 = Math.min(1, 0.5 + (sx + TAN * aspect * z) / W)
-        const v0 = Math.max(0, 0.5 - (geoms[j].sy + TAN * z) / H), v1 = Math.min(1, 0.5 - (geoms[j].sy - TAN * z) / H)
-        const at = `${w.id} z=${z} at ${aspect} aim ${JSON.stringify(aim)}`
+      const g = geoms[j]
+      for (const { z, span } of w.layers) {
+        const r = visibleRect(geoms, j, z, span, aspect), W = plateWidth(z, span), H = plateHeight(z, span), e = 1e-12
+        // the start view: the plate camera's own view, lens shifted
+        const u0 = Math.max(0, 0.5 + (z * g.vt * aspect * (-1 - g.su)) / W), u1 = Math.min(1, 0.5 + (z * g.vt * aspect * (1 - g.su)) / W)
+        const v0 = Math.max(0, 0.5 - (z * g.vt * (1 - g.sv)) / H), v1 = Math.min(1, 0.5 - (z * g.vt * (-1 - g.sv)) / H)
+        const at = `${w.id} z=${z} at ${aspect}`
         assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 1 + e && r.y + r.h <= 1 + e, `${at} leaves the plate`)
         assert.ok(r.x <= u0 + e && r.x + r.w >= u1 - e && r.y <= v0 + e && r.y + r.h >= v1 - e, `${at} misses part of the view`)
       }

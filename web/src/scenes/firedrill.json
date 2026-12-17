@@ -1,0 +1,165 @@
+{
+ "portal": {
+  "layer": 2,
+  "z": 3.23,
+  "cx": 0.462971,
+  "cy": 0.531739,
+  "hw": 0.022344,
+  "hh": 0.044689,
+  "r": 0.0,
+  "shape": "ellipse",
+  "detail": [
+   3.0,
+   1.3
+  ]
+ },
+ "layers": [
+  {
+   "name": "hall",
+   "z": 1.9658,
+   "span": [
+    4.25254,
+    2.10689
+   ],
+   "depth": {
+    "src": "hall.depth.png",
+    "near": 1.9658,
+    "far": 6.95
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/hall.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/hall.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "canisters",
+   "z": 1.30275,
+   "span": [
+    4.55257,
+    2.23191
+   ],
+   "depth": {
+    "src": "canisters.depth.png",
+    "near": 1.30275,
+    "far": 6.20858
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/canisters.webp",
+      "rect": [
+       0.0,
+       0.297515,
+       1.0,
+       0.702485
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/canisters.webp",
+      "rect": [
+       0.0,
+       0.297515,
+       1.0,
+       0.702485
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "chamber",
+   "z": 3.17514,
+   "span": [
+    4.02,
+    2.01
+   ],
+   "depth": {
+    "src": "chamber.depth.png",
+    "near": 3.17514,
+    "far": 4.10772
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/chamber.webp",
+      "rect": [
+       0.402643,
+       0.277886,
+       0.131947,
+       0.536728
+      ]
+     },
+     {
+      "src": "night/chamber.x3.webp",
+      "rect": [
+       0.408663,
+       0.397673,
+       0.120293,
+       0.268133
+      ]
+     },
+     {
+      "src": "night/chamber.x1.3.webp",
+      "rect": [
+       0.433923,
+       0.473644,
+       0.058096,
+       0.116191
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/chamber.webp",
+      "rect": [
+       0.402643,
+       0.277886,
+       0.131947,
+       0.536728
+      ]
+     },
+     {
+      "src": "day/chamber.x3.webp",
+      "rect": [
+       0.408663,
+       0.397673,
+       0.120293,
+       0.268133
+      ]
+     },
+     {
+      "src": "day/chamber.x1.3.webp",
+      "rect": [
+       0.433923,
+       0.473644,
+       0.058096,
+       0.116191
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

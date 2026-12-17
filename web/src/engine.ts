@@ -1,0 +1,530 @@
+// WebGL2 compositor for the worlds. Each plate is a textured quad. A world's portal is a hole cut in
+// its portal plate, and the next world is drawn through that hole under the stencil, recursively,
+// until the hole is smaller than a pixel. A frame depends on the scroll position and nothing else.
+import {
+  LOOK, TAN, cameraAt, diveProgress, geometries, lookWeight, nest, plateHeight, plateWidth, viewTan, visibleRect, wrap,
+  type Aim, type Frame, type Geom, type Rect, type Span, type View,
+} from './camera.ts'
+import { depthImage } from './plates.ts'
+import { paintTexture } from './textures.ts'
+import type { Layer, Painter, Portal, Theme, World } from './worlds.ts'
+
+const MAX_DEPTH = 6
+const BLEED = 0.25 // base quads run this share of a plate past each edge, filled by the texture's edge pixels
+const DETAIL = [3, 1.3] // sharper crops around a portal, in multiples of the opening's size, unless the portal lists its own
+const FEATHER = 0.08 // detail crops fade out over this share of their size
+const MAX_TEXTURE = 4096 // or the device's limit, if lower
+const GRID: [number, number] = [96, 48] // cells of the mesh a shaped plate is drawn with
+const NEAR = 1e-4 // nearest drawn depth, so geometry reaching past the camera is clipped
+// Focus blur, as the blur circle of something infinitely far, in screen heights: a touch at rest, more mid-dive.
+const BLUR_REST = 0.003
+const BLUR_DIVE = 0.012
+const MAX_BLUR = 4 // in mip levels
+
+// A plate's uv is a direction from its world's start camera; its depth map says how far along it
+// the surface lies, so the mesh takes the scene's real shape and moves with true parallax.
+const VS = `#version 300 es
+in vec2 a_pos;
+uniform vec4 u_quad;   // the quad on its plate, uv: min (xy) and max (zw)
+uniform vec4 u_tex;    // the texture on its plate, uv: min (xy) and size (zw)
+uniform vec3 u_org;    // the world's origin from the camera: across, up, and depth ahead
+uniform float u_s;     // the world's scale
+uniform vec2 u_ray;    // uv to direction: 2 tan(fov / 2) times the plate's span
+uniform vec2 u_f;      // projection: 1 / tan of the half field of view, across and up
+uniform vec2 u_shift;  // lens shift: where the view's centre lands, in NDC
+uniform vec3 u_depth;  // depth (or, when z is 1, inverse depth) at 0 in the depth map, and its range (0 when flat)
+uniform sampler2D u_d;
+out vec2 v_uv;
+out vec2 v_tc;
+out float v_w;
+out float v_near; // how far the camera still is from this point, as a share of its distance at the start view
+void main() {
+  v_uv = mix(u_quad.xy, u_quad.zw, a_pos);
+  v_tc = (v_uv - u_tex.xy) / u_tex.zw;
+  float s = u_depth.x + u_depth.y * textureLod(u_d, v_uv, 0.0).r;
+  float d = u_depth.z > 0.5 ? 1.0 / s : s;
+  vec2 p = vec2(v_uv.x - 0.5, 0.5 - v_uv.y) * u_ray * d;
+  v_w = u_org.z + u_s * d;
+  v_near = v_w / max(u_s * d, 1e-12);
+  gl_Position = vec4(u_f * (u_org.xy + u_s * p) + u_shift * v_w, v_w - ${(2 * NEAR).toExponential()}, v_w);
+}`
+
+const FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in vec2 v_tc;
+in float v_w;
+in float v_near;
+uniform sampler2D u_a;   // current theme
+uniform sampler2D u_b;   // previous theme, while crossfading
+uniform float u_mix;     // share of u_b still showing
+uniform int u_mode;      // 0 plain, 1 cut the portal open, 2 write the opening to the stencil only
+uniform vec4 u_hole;     // opening centre (xy) and half size (zw), in plate heights
+uniform float u_radius;  // corner radius in plate heights; negative for an ellipse
+uniform float u_feather; // fade towards the texture's edges, in texture uv
+uniform vec4 u_skip;     // plate uv (min, max) a sharper texture fully covers: drawn there, not here
+uniform float u_alpha;
+uniform float u_fade;    // 1 for foreground plates: each point fades as the camera reaches it, so none fills the screen
+uniform float u_aspect;  // the plate's width over its height
+uniform vec3 u_focus;    // focus distance, blur circle at infinity in pixels, largest blur in mip levels
+out vec4 o;
+
+// Signed distance to the opening's edge, negative inside. holeDistance() below mirrors it.
+float hole(vec2 p) {
+  vec2 q = p - u_hole.xy;
+  if (u_radius < 0.0) {
+    float k0 = length(q / u_hole.zw), k1 = length(q / (u_hole.zw * u_hole.zw));
+    return k1 > 1e-6 ? k0 * (k0 - 1.0) / k1 : -min(u_hole.z, u_hole.w);
+  }
+  vec2 e = abs(q) - u_hole.zw + u_radius;
+  return length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - u_radius;
+}
+
+void main() {
+  float d = hole(vec2(v_uv.x * u_aspect, v_uv.y));
+  float px = fwidth(d);
+  if (u_mode == 2) {
+    if (d > px) discard;
+    o = vec4(0.0);
+    return;
+  }
+  float blur = min(log2(1.0 + u_focus.y * abs(1.0 - u_focus.x / v_w)), u_focus.z);
+  if (u_skip.z > u_skip.x && all(greaterThan(v_uv, u_skip.xy)) && all(lessThan(v_uv, u_skip.zw))) discard;
+  vec4 c = texture(u_a, v_tc, blur);
+  if (u_mix > 0.0) c = mix(c, texture(u_b, v_tc, blur), u_mix);
+  if (u_mode == 1) c *= clamp(d / px + 0.5, 0.0, 1.0);
+  if (u_feather > 0.0) {
+    vec2 e = min(v_tc, 1.0 - v_tc);
+    c *= smoothstep(0.0, u_feather, min(e.x, e.y));
+  }
+  o = c * u_alpha * mix(1.0, smoothstep(0.15, 0.4, v_near), u_fade);
+}`
+
+function holeDistance(p: Portal, aspect: number, x: number, y: number) {
+  const qx = x - p.cx * aspect, qy = y - p.cy
+  const hx = p.hw * aspect, hy = p.hh
+  if (p.shape === 'ellipse') {
+    const k0 = Math.hypot(qx / hx, qy / hy), k1 = Math.hypot(qx / (hx * hx), qy / (hy * hy))
+    return k1 > 1e-6 ? (k0 * (k0 - 1)) / k1 : -Math.min(hx, hy)
+  }
+  const r = p.r * aspect, ex = Math.abs(qx) - hx + r, ey = Math.abs(qy) - hy + r
+  return Math.hypot(Math.max(ex, 0), Math.max(ey, 0)) + Math.min(Math.max(ex, ey), 0) - r
+}
+
+type Quad = [number, number, number, number]
+/** Which part of a plate a texture covers, and how sharp it is (texels per plate height). */
+interface Cover { rect: Rect; quad: Quad; feather: number; density: number }
+interface Texture {
+  want: Cover // what the current layout asks for
+  shown: (Cover | null)[] // by theme: what each theme's texture holds
+  gl: (WebGLTexture | null)[] // by theme
+  painted: number[] // by theme: the layout version it was painted for
+  sharpness: number[] // by theme: the share of full detail it was painted at
+  texels: number[]
+}
+interface Plate {
+  z: number // nearest depth
+  far: number // furthest depth
+  span: Span
+  aspect: number
+  depth: { url: string; at0: number; range: number; inverse: boolean; gl: WebGLTexture | null } | null
+  density?: Layer['density']
+  paint: Painter
+  textures: Texture[]
+}
+interface Scene { plates: Plate[]; portal: number; mask: Quad; far: number }
+
+export interface Engine {
+  /**
+   * The canvas changed size (device pixels) or the panels moved; `aims` places each world's portal
+   * on screen at its start view. Textures keep showing what they hold until they are painted again.
+   */
+  resize(width: number, height: number, aims?: Aim[]): void
+  /** Decides what every texture must cover for the current size; they then count as stale. */
+  layout(): void
+  /** Whether world i has textures to paint for a theme at `sharpness` (1 is full detail, 0.5 half as many texels across). */
+  stale(i: number, theme: Theme, sharpness: number): boolean
+  /** Paints world i's stale textures for a theme until `deadline` (performance.now()); true once done. */
+  paint(i: number, theme: Theme, sharpness: number, deadline: number): boolean
+  /** Frees world i's textures for a theme. */
+  release(i: number, theme: Theme): void
+  /** Draws scroll position u (in worlds; whole numbers are world starts). Unpainted plates are skipped. */
+  render(u: number, lookX: number, lookY: number, fade: number): void
+  /** Shows a theme; render's `fade` is then the share of the old theme still showing. */
+  setTheme(theme: Theme): void
+  /** Renders u with no look or fade and returns the pixels, for checking seams. */
+  snapshot(u: number): Uint8Array
+  /** Estimated GPU memory held by textures, in MB. */
+  memory(): number
+}
+
+const themeIndex = (t: Theme) => (t === 'night' ? 1 : 0)
+
+/** `restored` is called after a lost WebGL context comes back, with every texture to paint again. */
+export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: Theme, restored: () => void): Engine | null {
+  const ctx = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: true })
+  if (!ctx) return null
+  const gl: WebGL2RenderingContext = ctx
+  const n = worlds.length
+
+  const scenes: Scene[] = worlds.map((w) => {
+    const plates = w.layers.map((l): Plate => ({
+      z: l.z,
+      far: l.depth?.far ?? l.z,
+      span: l.span,
+      aspect: l.span[0] / l.span[1],
+      depth: l.depth
+        ? l.depth.inverse
+          ? { url: l.depth.url, at0: 1 / l.depth.near, range: 1 / l.depth.far - 1 / l.depth.near, inverse: true, gl: null }
+          : { url: l.depth.url, at0: l.depth.near, range: l.depth.far - l.depth.near, inverse: false, gl: null }
+        : null,
+      density: l.density,
+      paint: l.paint,
+      textures: [],
+    }))
+    const { cx, cy, hw, hh } = w.portal, m = 1.1 // the mask quad covers the opening and its soft edge
+    return { plates, portal: w.portal.layer, mask: [cx - hw * m, cy - hh * m, cx + hw * m, cy + hh * m], far: Math.max(...plates.map((p) => p.far)) }
+  })
+
+  let loc: Record<string, WebGLUniformLocation | null> = {}
+  let flatDepth: WebGLTexture | null = null
+  const maxTexture = Math.min(MAX_TEXTURE, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
+  let width = 1, height = 1, aspect = 1, vt = TAN, version = 0
+  let geoms: Geom[] = geometries(worlds, aspect)
+  let active = themeIndex(theme), previous = active, fade = 0, lost = false
+
+  function init() {
+    const shader = (type: number, src: string) => {
+      const s = gl.createShader(type)!
+      gl.shaderSource(s, src)
+      gl.compileShader(s)
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
+      return s
+    }
+    const prog = gl.createProgram()
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS))
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS))
+    gl.bindAttribLocation(prog, 0, 'a_pos')
+    gl.linkProgram(prog)
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(prog) ?? 'link')
+    gl.useProgram(prog)
+    loc = {}
+    for (const name of ['quad', 'tex', 'org', 's', 'ray', 'f', 'shift', 'depth', 'd', 'a', 'b', 'mix', 'mode', 'hole', 'radius', 'feather', 'skip', 'alpha', 'fade', 'aspect', 'focus']) {
+      loc[name] = gl.getUniformLocation(prog, `u_${name}`)
+    }
+    gl.uniform1i(loc.a, 0)
+    gl.uniform1i(loc.b, 1)
+    gl.uniform1i(loc.d, 2)
+
+    // Two meshes over the unit square: a quad for flat plates, a grid for shaped ones.
+    const [gx, gy] = GRID
+    const verts = [0, 0, 1, 0, 0, 1, 1, 1]
+    for (let j = 0; j <= gy; j++) for (let i = 0; i <= gx; i++) verts.push(i / gx, j / gy)
+    const index: number[] = []
+    for (let j = 0; j < gy; j++) {
+      for (let i = 0; i < gx; i++) {
+        const a = 4 + j * (gx + 1) + i, b = a + gx + 1
+        index.push(a, a + 1, b, b, a + 1, b + 1)
+      }
+    }
+    gl.bindVertexArray(gl.createVertexArray())
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+
+    const depthTexture = (src: TexImageSource | null) => {
+      const t = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, t)
+      if (src) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src)
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      return t
+    }
+    flatDepth = depthTexture(null)
+    for (const sc of scenes) {
+      for (const p of sc.plates) {
+        if (!p.depth) continue
+        const image = depthImage(p.depth.url)
+        if (!image) throw new Error(`${p.depth.url} is not loaded`)
+        p.depth.gl = depthTexture(image)
+      }
+    }
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA) // textures are premultiplied
+    gl.enable(gl.STENCIL_TEST)
+    gl.clearColor(0.043, 0.043, 0.063, 1)
+    gl.viewport(0, 0, width, height)
+    for (const sc of scenes) for (const p of sc.plates) for (const t of p.textures) { t.gl = [null, null]; t.shown = [null, null]; t.painted = [-1, -1]; t.sharpness = [0, 0]; t.texels = [0, 0] }
+  }
+  init()
+
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true })
+  canvas.addEventListener('webglcontextrestored', () => { lost = false; version++; init(); restored() })
+
+  /** Decides which part of each plate every texture covers, and how sharp it must be, for this screen. */
+  function layout() {
+    version++
+    scenes.forEach((sc, i) => {
+      const portal = worlds[i].portal, g = geoms[i]
+      sc.plates.forEach((p, j) => {
+        const specs: { rect: Rect; density: number; feather: number }[] = [
+          // a plate's height on screen at the start view, in device pixels
+          { rect: visibleRect(geoms, i, p.z, p.span, aspect), density: (p.span[1] * height * TAN) / vt, feather: 0 },
+        ]
+        if (j === sc.portal) {
+          for (const k of portal.detail ?? DETAIL) {
+            const x0 = Math.max(0, portal.cx - portal.hw * k), x1 = Math.min(1, portal.cx + portal.hw * k)
+            const y0 = Math.max(0, portal.cy - portal.hh * k), y1 = Math.min(1, portal.cy + portal.hh * k)
+            const fill = Math.min((k * g.a) / (g.vt * aspect), (k * g.b) / g.vt) // camera distance at which the crop fills the screen
+            specs.push({ rect: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, density: (plateHeight(portal.z, p.span) * height) / (2 * fill * g.vt), feather: FEATHER })
+          }
+        }
+        specs.forEach(({ rect, density, feather }, k) => {
+          const quad: Quad = k === 0 ? [-BLEED, -BLEED, 1 + BLEED, 1 + BLEED] : [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h]
+          const want = { rect, quad, feather, density }
+          if (p.textures[k]) p.textures[k].want = want
+          else p.textures[k] = { want, shown: [null, null], gl: [null, null], painted: [-1, -1], sharpness: [0, 0], texels: [0, 0] }
+        })
+      })
+    })
+  }
+
+  const isStale = (t: Texture, th: number, sharpness: number) => t.painted[th] !== version || t.sharpness[th] !== sharpness
+
+  /** Paints world i's out-of-date textures for a theme until `deadline` (performance.now()); true once none are left. */
+  function paintWorld(i: number, th: number, sharpness: number, deadline: number) {
+    for (const p of scenes[i].plates) {
+      for (const t of p.textures) {
+        if (!isStale(t, th, sharpness)) continue
+        if (performance.now() > deadline) return false
+        const tex = (t.gl[th] ??= gl.createTexture())
+        const theme = th ? 'night' : 'day'
+        // no sharper than the images it is painted from (they are decoded while this runs)
+        const density = Math.min(t.want.density * sharpness, p.density?.(t.want.rect, theme) ?? Infinity)
+        t.texels[th] = paintTexture(gl, tex, p.paint, theme, t.want.rect, density, maxTexture, p.aspect)
+        t.shown[th] = t.want
+        t.painted[th] = version
+        t.sharpness[th] = sharpness
+      }
+    }
+    return true
+  }
+
+  /** Frees world i's textures for one theme; they are painted again when needed. */
+  function release(i: number, th: number) {
+    for (const p of scenes[i].plates) {
+      for (const t of p.textures) {
+        gl.deleteTexture(t.gl[th])
+        t.gl[th] = null
+        t.shown[th] = null
+        t.painted[th] = -1
+        t.sharpness[th] = 0
+        t.texels[th] = 0
+      }
+    }
+  }
+
+  // Per-frame state, reused so that drawing allocates nothing.
+  const cam: View = { x: 0, y: 0, z: 0, u: 0, v: 0 }
+  const frames: Frame[] = Array.from({ length: MAX_DEPTH + 1 }, () => ({ x: 0, y: 0, z: 0, s: 1 }))
+  const xf = { sx: 0, sy: 0, ox: 0, oy: 0, w: 0 }
+
+  /** Sets up drawing world frame F; false when all of it is behind the camera. */
+  function enter(F: Frame, far: number) {
+    gl.uniform3f(loc.org, F.x - cam.x, F.y - cam.y, cam.z - F.z)
+    gl.uniform1f(loc.s, F.s)
+    gl.uniform2f(loc.f, 1 / (vt * aspect), 1 / vt)
+    gl.uniform2f(loc.shift, cam.u, cam.v)
+    return cam.z - F.z + F.s * far > NEAR
+  }
+
+  /** Sets up drawing plate p, or only its plane at depth z (flat); false when it is all behind the camera. */
+  function bindPlate(p: Plate, F: Frame, z?: number) {
+    gl.uniform2f(loc.ray, 2 * TAN * p.span[0], 2 * TAN * p.span[1])
+    gl.uniform1f(loc.aspect, p.aspect)
+    gl.activeTexture(gl.TEXTURE2)
+    if (z === undefined && p.depth) {
+      gl.uniform3f(loc.depth, p.depth.at0, p.depth.range, p.depth.inverse ? 1 : 0)
+      gl.bindTexture(gl.TEXTURE_2D, p.depth.gl)
+    } else {
+      gl.uniform3f(loc.depth, z ?? p.z, 0, 0)
+      gl.bindTexture(gl.TEXTURE_2D, flatDepth)
+    }
+    return cam.z - F.z + F.s * (z ?? p.far) > NEAR
+  }
+
+  /** The plane of plate p at depth z, seen from `cam`, as plate uv to clip space in xf. */
+  function flat(p: Plate, F: Frame, z: number) {
+    const w = plateWidth(z, p.span) * F.s, h = plateHeight(z, p.span) * F.s
+    xf.w = cam.z - (F.z - F.s * z)
+    const fx = 1 / (vt * aspect), fy = 1 / vt
+    xf.sx = fx * w
+    xf.ox = fx * (F.x - cam.x - 0.5 * w)
+    xf.sy = -fy * h
+    xf.oy = fy * (F.y - cam.y + 0.5 * h)
+    xf.ox += cam.u * xf.w // the lens shift, in clip space
+    xf.oy += cam.v * xf.w
+    return xf.w > NEAR
+  }
+
+  /** Whether the inner part of a crop (inside its feather) covers the whole screen; xf must hold its plane. */
+  function covers(r: Rect, feather: number) {
+    const ix = r.w * feather, iy = r.h * feather
+    return (xf.sx * (r.x + ix) + xf.ox) / xf.w <= -1 && (xf.sx * (r.x + r.w - ix) + xf.ox) / xf.w >= 1
+      && (xf.sy * (r.y + iy) + xf.oy) / xf.w >= 1 && (xf.sy * (r.y + r.h - iy) + xf.oy) / xf.w <= -1
+  }
+
+  /** Whether the opening covers the whole screen with two pixels to spare; xf must hold the portal's plane. */
+  function openingCovers(p: Portal, aspectOfPlate: number) {
+    const px = (2 * xf.w) / (-xf.sy * height)
+    for (let c = 0; c < 4; c++) {
+      const u = ((c & 1 ? 1 : -1) * xf.w - xf.ox) / xf.sx, v = ((c & 2 ? 1 : -1) * xf.w - xf.oy) / xf.sy
+      if (holeDistance(p, aspectOfPlate, u * aspectOfPlate, v) > -2 * px) return false
+    }
+    return true
+  }
+
+  function drawQuad(q: Quad, mode: number, shaped: boolean) {
+    gl.uniform4f(loc.quad, q[0], q[1], q[2], q[3])
+    gl.uniform1i(loc.mode, mode)
+    if (shaped) gl.drawElements(gl.TRIANGLES, GRID[0] * GRID[1] * 6, gl.UNSIGNED_SHORT, 0)
+    else gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  }
+
+  function drawTexture(t: Texture, mode: number, alpha: number, shaped: boolean) {
+    const c = t.shown[active]!
+    gl.uniform4f(loc.tex, c.rect.x, c.rect.y, c.rect.w, c.rect.h)
+    gl.uniform1f(loc.feather, c.feather)
+    gl.uniform1f(loc.alpha, alpha)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, t.gl[active])
+    if (fade > 0) {
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, t.gl[previous] ?? t.gl[active])
+    }
+    drawQuad(c.quad, mode, shaped)
+  }
+
+  function drawPlate(p: Plate, F: Frame, mode: number, zFocus: number, alpha = 1) {
+    if (!bindPlate(p, F)) return
+    let first = 0 // skip coarser textures once a sharper one covers the screen (judged on its plane)
+    if (p.textures.length > 1 && flat(p, F, zFocus)) {
+      for (let k = p.textures.length - 1; k > 0; k--) {
+        const c = p.textures[k].shown[active]
+        if (c && covers(c.rect, c.feather)) { first = k; break }
+      }
+    }
+    for (let k = first; k < p.textures.length; k++) {
+      if (!p.textures[k].shown[active]) continue
+      const s = p.textures[k + 1]?.shown[active] // the next sharper crop: its fully opaque middle is drawn by it alone
+      if (s) {
+        const fx = s.rect.w * s.feather, fy = s.rect.h * s.feather
+        gl.uniform4f(loc.skip, s.rect.x + fx, s.rect.y + fy, s.rect.x + s.rect.w - fx, s.rect.y + s.rect.h - fy)
+      } else gl.uniform4f(loc.skip, 0, 0, 0, 0)
+      drawTexture(p.textures[k], mode, alpha, p.depth !== null)
+    }
+  }
+
+  function setHole(i: number) {
+    const p = worlds[i].portal, a = scenes[i].plates[p.layer].aspect
+    gl.uniform4f(loc.hole, p.cx * a, p.cy, p.hw * a, p.hh)
+    gl.uniform1f(loc.radius, p.shape === 'ellipse' ? -1 : p.r * a)
+  }
+
+  function drawWorld(i: number, F: Frame, level: number, depth: number) {
+    const sc = scenes[i], g = geoms[i], portal = sc.plates[sc.portal], next = wrap(i + 1, n), hole = worlds[i].portal
+    if (!enter(F, sc.far)) return
+    setHole(i)
+    const holeDist = cam.z - (F.z - F.s * g.zp)
+    // until the next world is painted, the portal stays shut and shows its own render (a lit screen, say)
+    const open = depth < MAX_DEPTH && holeDist > 0 && (F.s * Math.max(g.a, g.b) * height) / (2 * vt * holeDist) > 0.5
+      && scenes[next].plates.every((p) => p.textures[0]?.shown[active])
+    const covered = open && flat(portal, F, g.zp) && openingCovers(hole, portal.aspect) // nothing behind the portal shows
+
+    if (!covered) {
+      gl.stencilFunc(gl.EQUAL, level, 0xff)
+      for (let j = 0; j < sc.portal; j++) drawPlate(sc.plates[j], F, 0, g.zp)
+      if (open && bindPlate(portal, F, g.zp)) {
+        gl.colorMask(false, false, false, false)
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
+        drawQuad(sc.mask, 2, false)
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
+        gl.colorMask(true, true, true, true)
+      }
+    }
+    if (open) {
+      drawWorld(next, nest(F, g, geoms[next], frames[depth + 1]), covered ? level : level + 1, depth + 1)
+      enter(F, sc.far)
+      setHole(i)
+    }
+    gl.stencilFunc(gl.LEQUAL, level, 0xff)
+    if (!covered) drawPlate(portal, F, open ? 1 : 0, g.zp)
+    gl.uniform1f(loc.fade, 1)
+    for (let j = sc.portal + 1; j < sc.plates.length; j++) {
+      const p = sc.plates[j]
+      if (cam.z - (F.z - F.s * p.far) > 0.15 * F.s * p.far) drawPlate(p, F, 0, p.z) // else every point of it has faded
+    }
+    gl.uniform1f(loc.fade, 0)
+  }
+
+  /** Focus follows the portal ahead, then hands over to the next world's portal by the end of the dive. */
+  function focus(i: number, t: number) {
+    const g = geoms[i], next = wrap(i + 1, n)
+    const own = cam.z + g.zp
+    const F = nest(frames[0], g, geoms[next], frames[1])
+    const ahead = cam.z - F.z + F.s * geoms[next].zp
+    const k = Math.min(Math.max((t - 0.55) / 0.45, 0), 1)
+    const blur = (BLUR_REST + BLUR_DIVE * Math.sin(Math.PI * t) ** 2) * height
+    gl.uniform3f(loc.focus, Math.exp(Math.log(own) + (Math.log(ahead) - Math.log(own)) * k * k * (3 - 2 * k)), blur, MAX_BLUR)
+  }
+
+  function render(u: number, lookX: number, lookY: number, fadeShare: number) {
+    if (lost) return
+    fade = fadeShare
+    const k = Math.floor(u), f = u - k, i = wrap(k, n), g = geoms[i]
+    const look = lookWeight(f) * LOOK
+    const t = diveProgress(f, g)
+    cameraAt(g, t, lookX * look, lookY * look, cam)
+    gl.uniform1f(loc.mix, fade)
+    focus(i, t)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
+    drawWorld(i, frames[0], 0, 0)
+  }
+
+  return {
+    resize(w, h, aims) {
+      width = w
+      height = h
+      aspect = w / h
+      vt = viewTan(aspect)
+      geoms = geometries(worlds, aspect, aims)
+      gl.viewport(0, 0, w, h)
+    },
+    layout,
+    stale: (i, t, sharpness) => scenes[i].plates.some((p) => p.textures.some((x) => isStale(x, themeIndex(t), sharpness))),
+    paint: (i, t, sharpness, deadline) => paintWorld(i, themeIndex(t), sharpness, deadline),
+    release: (i, t) => release(i, themeIndex(t)),
+    render,
+    setTheme(t) {
+      previous = active
+      active = themeIndex(t)
+    },
+    snapshot(u) {
+      render(u, 0, 0, 0)
+      const px = new Uint8Array(width * height * 4)
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px)
+      return px
+    },
+    memory() {
+      let texels = 0
+      for (const sc of scenes) for (const p of sc.plates) for (const t of p.textures) texels += t.texels[0] + t.texels[1]
+      return (texels * 4 * 4) / 3 / 1e6 // RGBA8, plus a third for mipmaps
+    },
+  }
+}

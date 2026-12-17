@@ -1,323 +1,239 @@
-/* Design system and rules: see README.md. Fonts are self-hosted (src/fonts.css). */
-:root{
-  --void:#08090C; --chalk:#EDECE8; --alloy:#98A3B1;
-  --beam:#86E9DE; --escalate:#E8873B; --hair:rgba(255,255,255,.07);
-  --disp:"Archivo","Helvetica Neue",system-ui,sans-serif;
-  --serif:"Instrument Serif",Georgia,serif;
-  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+/* Worlds Within: the canvas fills the screen; panels, gauge and controls float over it. */
+@import './fonts.css';
+:root {
+  --ink: #f3efe6;
+  --ink-2: rgba(243, 239, 230, 0.78);
+  --veil: rgba(14, 12, 18, 0.7); /* keeps small text at 4.5:1 over any plate */
+  --line: rgba(255, 255, 255, 0.14);
+  --disp: 'Archivo', 'Helvetica Neue', system-ui, sans-serif;
+  --serif: 'Instrument Serif', Georgia, serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  color-scheme: dark;
 }
-*{box-sizing:border-box;margin:0;padding:0}
-html{scrollbar-width:none}
-html::-webkit-scrollbar{display:none}
-body{background:var(--void);color:var(--chalk);font-family:var(--disp);
-  -webkit-font-smoothing:antialiased;overflow-x:hidden}
-
-main{position:relative;z-index:2}
-
-.skip{position:absolute;left:-9999px;top:0;z-index:99;padding:12px 18px;background:#111;color:#fff}
-.skip:focus{left:16px;top:16px}
-a:focus-visible,[href]:focus-visible,button:focus-visible{outline:2px solid var(--beam);outline-offset:4px}
-
-/* ---------------- HUD: fixed, never scrolls, always thin ---------------- */
-.hud{position:fixed;z-index:5;font-size:10px;letter-spacing:.22em;text-transform:uppercase}
-.top{top:0;left:0;right:0;display:flex;gap:26px;align-items:center;padding:30px 44px;
-  /* Copy scrolls up under a fixed header; this fades it out first, so the
-     two never read on top of each other. Transparent below the text line,
-     so the instrument is only dimmed where the header actually is. */
-  background:linear-gradient(180deg,var(--void) 0%,rgba(8,9,12,.92) 52%,rgba(8,9,12,0) 100%)}
-.brand{display:flex;align-items:center;gap:12px;font-weight:600}
-.mark{width:17px;height:17px;fill:var(--chalk);flex:none;
-  animation:markturn 24s linear infinite}
-@keyframes markturn{to{transform:rotate(360deg)}}
-.hud-right{margin-left:auto;display:flex;align-items:center;gap:22px}
-.role{color:#8791A0;font-family:var(--mono);font-size:9px;letter-spacing:.2em}
-/* Section 09 has the same four links at full size; this is the fast path --
-   reachable without reading the rail's "Contact" label or scrolling past
-   eight instruments to find out there's an email address at the bottom. */
-.links{display:flex;gap:16px}
-.links a{color:#8791A0;display:flex;padding:4px}
-.links a:hover{color:var(--beam)}
-.links svg{width:15px;height:15px;fill:currentColor;flex:none}
-
-.rail{right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;
-  border:1px solid var(--hair);border-right:0;background:rgba(8,9,12,.6);
-  backdrop-filter:blur(18px);padding:6px 0}
-.rail a{display:flex;align-items:center;justify-content:flex-end;gap:12px;
-  padding:9px 22px 9px 28px;color:#8791A0;text-decoration:none;font-size:9.5px;letter-spacing:.26em}
-.rail a u{font-family:var(--mono);font-size:9px;color:#7E8794;text-decoration:none}
-.rail a::after{content:"";width:18px;height:1px;background:rgba(255,255,255,.12)}
-.rail a:hover{color:var(--chalk)}
-.rail a:hover::after{background:var(--beam);width:30px}
-/* Where you are, in the one colour the palette reserves for a live value —
-   which is what a current section is. The rail reads as a measurement
-   readout rather than a menu, so hover is the question and this is the
-   answer: the number lights, the hairline extends and holds. */
-.rail a.on{color:var(--chalk)}
-.rail a.on u{color:var(--beam)}
-.rail a.on::after{background:var(--beam);width:34px}
-
-
-
-
-
-
-
-
-
-/* ---------------- sections: 150vh each. Pacing is the design. ------------ */
-.sec{min-height:150vh;display:flex;flex-direction:column;justify-content:center;
-  /* Vertical padding only matters when a section's copy is taller than the
-     section (a short phone, a phone held sideways): without it the copy
-     runs straight into the next section's. Centred copy is unaffected. */
-  align-items:flex-start;padding:14vh 44px;position:relative}
-.hero{min-height:100vh}
-.col{max-width:36rem}
-
-.eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.34em;text-transform:uppercase;
-  color:#6E7885;margin-bottom:34px;display:flex;align-items:center;gap:14px}
-.eyebrow::before{content:"";width:38px;height:1px;background:var(--beam)}
-.eyebrow{color:#8791A0}
-
-h1{font-size:clamp(40px,5.4vw,88px);line-height:.92;font-weight:800;letter-spacing:-.045em;
-  font-stretch:118%;text-transform:uppercase;display:flex;flex-direction:column;
-  max-width:13ch}
-h1.close{max-width:11ch}
-h1 .quiet{color:var(--alloy)}
-h1 .serif,.claim .serif{font-family:var(--serif);font-style:italic;font-weight:400;
-  text-transform:none;letter-spacing:-.01em;font-stretch:100%}
-.lede{margin-top:34px;max-width:34ch;font-size:15px;line-height:1.68;color:#8E97A4}
-.lede b{color:var(--chalk);font-weight:500}
-
-h1,h2,.claim,.num,.post{text-shadow:0 0 22px rgba(8,9,12,.95),0 0 6px rgba(8,9,12,.85)}
-.num{font-family:var(--mono);font-size:10px;letter-spacing:.28em;color:var(--beam);
-  text-transform:uppercase;margin-bottom:22px}
-.num em{color:#78818E;font-style:normal}
-h2{font-size:clamp(38px,5.4vw,76px);font-weight:800;letter-spacing:-.04em;
-  font-stretch:112%;line-height:.94}
-.claim{margin-top:18px;font-size:clamp(20px,2.2vw,30px);line-height:1.25;
-  color:var(--alloy);letter-spacing:-.02em;max-width:22ch}
-
-dl{margin-top:40px;display:grid;grid-template-columns:74px 1fr;gap:14px 20px;
-  border-top:1px solid var(--hair);padding-top:26px}
-dt{font-family:var(--mono);font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;
-  color:#7E8794;padding-top:3px}
-dd{font-size:14.5px;line-height:1.6;color:#98A3B1}
-dd b{font-family:var(--mono);color:var(--beam);font-weight:400}
-.esc{color:var(--escalate)}
-
-/* ---- 06 experience -------------------------------------------------------
-   The post is set as a label, not as a heading: the company is the h2 above
-   it, and a second heading here would compete with it for the same job. */
-.post{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px;margin-top:22px;
-  font-family:var(--mono);font-size:10px;letter-spacing:.2em;text-transform:uppercase}
-.post__role{color:var(--chalk)}
-.post__where{color:#6E7885}
-
-/* One line per band in the core, and the rule down the left is the column the
-   sonde runs. The marker is where that band sits. */
-.strata{list-style:none;margin:34px 0 0;padding:0 0 0 26px;position:relative;
-  border-left:1px solid var(--hair);display:grid;gap:16px;max-width:36rem}
-.strata li{position:relative;font-size:14.5px;line-height:1.6;color:#98A3B1}
-.strata li::before{content:"";position:absolute;left:-30px;top:.62em;width:9px;height:1px;
-  background:var(--rule,rgba(255,255,255,.22))}
-/* Measured values only, in the colour reserved for them. */
-.strata b{font-family:var(--mono);font-weight:400;color:var(--beam)}
-
-/* ---- 07 skills -----------------------------------------------------------
-   Same dl as a project's Problem/Hard/Cost, widened: "Judgement" does not fit
-   the 74px column those use, and a wrapped label stops reading as a label. */
-.gauge{grid-template-columns:98px 1fr}
-.gauge dd{color:#98A3B1}
-
-.footnote{margin-top:30px;max-width:34rem;font-size:12.5px;line-height:1.65;color:#6E7885}
-.footnote b{font-family:var(--mono);font-weight:400;color:var(--alloy)}
-.footnote a{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;
-  color:var(--chalk);text-decoration:none;border-bottom:1px solid var(--hair);padding-bottom:5px;
-  transition:color .2s,border-color .2s}
-.footnote a:hover{color:var(--beam);border-color:rgba(134,233,222,.5)}
-
-/* ---- 09 the rack: a real .sec like every other section now (see the
-   comment above it in App.tsx) -- only the link styling here is bespoke. */
-.more__list a{color:var(--chalk);text-decoration:none;border-bottom:1px solid var(--hair);
-  padding-bottom:1px;font-family:var(--mono);font-weight:400}
-.more__list a:hover{border-color:rgba(134,233,222,.5);color:var(--beam)}
-
-.go{display:inline-block;align-self:flex-start;margin-top:36px;font-size:10.5px;letter-spacing:.24em;
-  text-transform:uppercase;color:var(--chalk);text-decoration:none;
-  border-bottom:1px solid var(--hair);padding-bottom:7px}
-.go:hover{border-color:rgba(134,233,222,.5)}
-.go.big{font-family:var(--mono);font-size:16px;letter-spacing:.04em;text-transform:none;margin-top:44px}
-
-/* ---------------- deep dive: one real excerpt per project ---------------- */
-.dive-trigger{display:block;margin-top:18px;background:none;border:none;cursor:pointer;
-  font-family:var(--mono);font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;
-  color:#6E7885;padding:8px 0}
-.dive-trigger:hover{color:var(--beam)}
-
-.dive-backdrop{position:fixed;inset:0;z-index:40;display:flex;align-items:center;
-  justify-content:center;padding:8vh 24px;background:rgba(8,9,12,.86);
-  backdrop-filter:blur(10px)}
-.dive{position:relative;width:100%;max-width:44rem;max-height:84vh;overflow-y:auto;
-  background:var(--void);border:1px solid var(--hair);padding:40px 44px}
-.dive__close{position:absolute;top:22px;right:22px;background:none;border:none;cursor:pointer;
-  font-family:var(--mono);font-size:9px;letter-spacing:.2em;text-transform:uppercase;
-  color:#6E7885;padding:8px}
-.dive__close:hover{color:var(--chalk)}
-.dive__title{font-size:clamp(24px,3vw,34px);font-weight:800;letter-spacing:-.03em;
-  font-stretch:112%;margin-top:8px}
-
-.schematic{display:flex;align-items:center;gap:0;margin:30px 0 26px}
-.schematic__box{border:1px solid var(--hair);padding:10px 13px;font-family:var(--mono);
-  font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--alloy);
-  white-space:nowrap}
-/* The output, in the one colour the palette reserves for a live value. */
-.schematic__box:last-of-type{color:var(--beam);border-color:rgba(134,233,222,.35)}
-.schematic__arrow{width:20px;height:1px;background:var(--hair);flex:none;position:relative}
-.schematic__arrow::after{content:"";position:absolute;right:0;top:-3px;
-  border:3px solid transparent;border-left-color:var(--hair)}
-
-.dive__file{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:#6E7885;
-  margin-bottom:10px}
-.dive__code{font-family:var(--mono);font-size:12.5px;line-height:1.6;color:#B7BFC9;
-  background:rgba(255,255,255,.02);border:1px solid var(--hair);padding:18px 20px;
-  overflow-x:auto;white-space:pre}
-.dive__caption{margin-top:22px;font-size:13.5px;line-height:1.6;color:#8E97A4;max-width:44ch}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* Narrow screens have no room beside the instrument, so the copy sits over it.
-   Even white is only 2.39:1 against bright metal — no palette fixes that, so
-   the ground is reasserted underneath the text instead. */
-@media (max-width:820px),(max-width:1100px) and (max-aspect-ratio:9/10){
-  body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;
-    /* The top band clears for the instrument, unless a section's copy has
-       scrolled up into it: --veil (scroll.ts) dims it then. */
-    background:linear-gradient(180deg,
-      rgb(8 9 12 / calc(var(--veil, 0) * .82)) 0%,
-      rgb(8 9 12 / calc(var(--veil, 0) * .82)) 24%,
-      rgba(8,9,12,.55) 34%,
-      rgba(8,9,12,.9) 44%, var(--void) 58%)}
-  .rail{display:none}
-  .sec{padding:16vh 22px;min-height:130vh}
-  .dive-backdrop{padding:0}
-  .dive{max-width:none;max-height:none;height:100%;padding:64px 22px 40px}
-  .dive__close{top:16px;right:14px}
-  /* Boxes in a row don't fit at this width, and flex-wrap left an arrow
-     pointing at nothing when a box wrapped to its own line. Vertical reads
-     the same diagram correctly instead of wrapping it wrong. */
-  .schematic{flex-direction:column;align-items:flex-start;gap:0}
-  .schematic__box{white-space:normal}
-  .schematic__arrow{width:1px;height:16px;margin-left:15px}
-  .schematic__arrow::after{right:-3px;top:auto;bottom:0;
-    border-left-color:transparent;border-top-color:var(--hair)}
-}
-@media (prefers-reduced-motion:reduce){
-  .pip{animation:none}
-  html{scroll-behavior:auto}
+:root[data-theme='day'] {
+  --ink: #1d1812;
+  --ink-2: rgba(29, 24, 18, 0.78);
+  --veil: rgba(255, 251, 244, 0.74);
+  --line: rgba(29, 24, 18, 0.14);
+  color-scheme: light;
 }
 
-.ends{display:flex;flex-wrap:wrap;gap:28px;margin-top:46px}
-.ends a{font-family:var(--mono);font-size:10px;letter-spacing:.22em;text-transform:uppercase;
-  color:#6E7885;text-decoration:none;border-bottom:1px solid var(--hair);padding-bottom:6px}
-.ends a:hover{color:var(--chalk);border-color:var(--beam)}
-
-/* ---- contact: copy the address, and the page explaining itself ---------- */
-.mailrow{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 22px;margin-top:44px}
-.mailrow .go.big{margin-top:0}
-.copy{background:none;border:1px solid var(--hair);border-radius:2px;cursor:pointer;
-  font-family:var(--mono);font-size:10px;letter-spacing:.22em;text-transform:uppercase;
-  color:#8791A0;padding:7px 12px;transition:color .2s,border-color .2s}
-.copy:hover,.copy:focus-visible{color:var(--beam);border-color:rgba(134,233,222,.5)}
-.where{margin-top:22px;font-family:var(--mono);font-size:10px;letter-spacing:.18em;
-  text-transform:uppercase;color:#6E7885}
-.how{margin-top:34px;max-width:30rem}
-.how summary{cursor:pointer;list-style:none;font-family:var(--mono);font-size:10px;
-  letter-spacing:.22em;text-transform:uppercase;color:#6E7885;display:flex;align-items:center;gap:10px}
-.how summary::-webkit-details-marker{display:none}
-.how summary::before{content:"+";color:var(--beam);transition:transform .25s}
-.how[open] summary::before{transform:rotate(45deg)}
-.how summary:hover{color:var(--chalk)}
-.how > p{margin-top:16px;font-size:12.5px;line-height:1.65;color:#8791A0}
-.how ol{list-style:none;margin-top:12px;border-left:1px solid var(--hair)}
-.how button{all:unset;cursor:pointer;display:block;padding:7px 0 7px 16px;font-size:12.5px;
-  line-height:1.5;color:#6E7885;transition:color .2s}
-.how button b{font-family:var(--mono);font-weight:400;color:var(--alloy);margin-right:6px}
-.how button:hover,.how button:focus-visible{color:var(--chalk)}
-.how button:hover b,.how button:focus-visible b{color:var(--beam)}
-.how button:focus-visible{outline:1px solid var(--beam);outline-offset:2px}
-
-/* ---- the instrument, drawn, while the render is still downloading -------- */
-/* Registered to where the instrument actually lands. Frustum maths under-read
-   it (the rig scale and intro dolly both bite), so these are measured off the
-   render: object is ~68vh tall, centred at 73% / 46%. The cylinder is 74.7% of
-   this svg's viewBox height, hence 90vh of svg. */
-.resolving{position:fixed;z-index:1;pointer-events:none;color:#5C6672;
-  left:73%;top:46%;transform:translate(-50%,-50%);height:90vh;
-  display:flex;align-items:center;justify-content:center;
-  opacity:1;transition:opacity .34s ease}
-.resolving.done{opacity:0}
-.resolving svg{height:100%;width:auto;overflow:visible}
-.rl-label{position:absolute;bottom:-26px;left:50%;transform:translateX(-50%);
-  white-space:nowrap;font-family:var(--mono);font-size:9px;letter-spacing:.34em;
-  text-transform:uppercase;color:#4F5866;animation:breathe 2.4s ease-in-out infinite}
-@keyframes breathe{50%{opacity:.35}}
-
-/* each element draws itself in, then the whole thing idles */
-.resolving .d{stroke-dasharray:520;stroke-dashoffset:520;
-  animation:draw 1.5s cubic-bezier(.22,.7,.3,1) forwards}
-.d1{animation-delay:.05s}.d2{animation-delay:.18s}.d3{animation-delay:.18s}
-.d4{animation-delay:.3s}.d5{animation-delay:.44s}.d6{animation-delay:.52s}
-.d7{animation-delay:.66s}.d8{animation-delay:.78s}
-@keyframes draw{to{stroke-dashoffset:0}}
-
-/* The stacked layout: phones, and any screen up to 1100px held in portrait
-   (an iPad Pro upright), where two columns leave no room for the instrument.
-   scroll.ts reads the same query. */
-@media (max-width:820px),(max-width:1100px) and (max-aspect-ratio:9/10){
-  /* narrow: object is ~37vh tall, centred at 19% down */
-  .resolving{left:52%;top:18%;height:62vh}
-  /* touch targets were 20px tall; 44 is the floor */
-  .go{display:inline-flex;align-items:center;min-height:44px;padding:12px 0}
-  .dive-trigger{min-height:44px;margin-top:6px;padding:12px 0}
-  .top{padding:8px 22px 20px}
-  .ends a,.copy,.how summary{display:inline-flex;align-items:center;min-height:44px}
-  .role{display:none}
-  .go.big{padding:14px 0}
-  .ends a{padding:12px 0}
-  .footnote a{display:inline-block;padding:14px 0}
-  .copy{padding:12px 14px}
-  .how summary{padding:12px 0}
-  .how button{padding:10px 0 10px 16px}
-  /* The instrument holds the top third here, as in every other section; the
-     copy sits below it on the dark ground instead of over the rings. */
-  #s13{justify-content:flex-end;padding-bottom:9vh}
-  .more__list a{display:inline-block;padding:12px 0}
-  /* Same 44px floor as .go: 4px of padding on a 15px icon is a 23px target,
-     and this row has room role's hiding just freed up. */
-  .links{gap:2px}
-  .links a{padding:14.5px}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  background: #0b0b10;
+  color: var(--ink);
+  font-family: var(--disp);
+  -webkit-font-smoothing: antialiased;
+  touch-action: pinch-zoom; /* vertical swipes drive the dive; pinch-zoom stays available */
 }
-@media (min-width:821px) and (max-height:560px){
-  /* A phone held sideways: the rail is taller than the screen, so it goes;
-     the header links stay as the fast path. */
-  .rail{display:none}
-  .top{padding:14px 28px 18px}
-  /* Wide but short: the copy keeps the left of the screen and the
-     instrument (Instrument.tsx, VIEW.short) moves into the right. */
-  .col{max-width:min(36rem,60vw)}
+a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.6s; }
+.ready #stage { opacity: 1; }
+
+/* ---- Panels: one per world, shown while it rests ---- */
+.panel {
+  position: fixed;
+  left: clamp(20px, 5vw, 80px);
+  bottom: clamp(24px, 9vh, 104px);
+  width: min(31rem, calc(100vw - 40px));
+  padding: 26px 28px 24px;
+  border-radius: 22px;
+  background: var(--veil);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+  opacity: 0;
+  visibility: hidden;
+  will-change: opacity, transform;
+  transition: background-color 0.3s, color 0.3s, border-color 0.3s;
 }
-@media (prefers-reduced-motion:reduce){
-  .resolving .d{animation:none;stroke-dashoffset:0}
-  .rl-label,.mark{animation:none}
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 400 11px/1 var(--mono);
+  letter-spacing: 0.22em;
+  color: var(--ink-2);
+}
+.kicker::before { content: ''; width: 18px; height: 3px; border-radius: 2px; background: var(--accent); }
+.title {
+  margin-top: 14px;
+  font-weight: 720;
+  font-stretch: 116%;
+  font-size: clamp(30px, 4vw, 50px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.line { margin-top: 12px; font: italic 400 clamp(19px, 1.6vw, 23px) / 1.3 var(--serif); }
+.proof { margin-top: 16px; list-style: none; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.proof li { position: relative; padding-left: 16px; }
+.proof li::before { content: ''; position: absolute; left: 0; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.links { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+.links a {
+  font: 400 12px/1 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-decoration: none;
+  padding: 11px 15px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  transition: border-color 0.2s;
+}
+.links a:hover { border-color: var(--ink); }
+
+/* ---- Gauge: a ring per world ---- */
+#gauge {
+  position: fixed;
+  right: clamp(10px, 2vw, 32px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+}
+.ring {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.ring::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-2);
+  box-shadow: 0 0 0 2px var(--veil); /* a halo keeps the dot readable over light and dark plates */
+  transition: transform 0.3s, background-color 0.3s, border-color 0.3s;
+}
+.ring[aria-current]::before { background: var(--accent); border-color: var(--accent); transform: scale(1.35); }
+.ring-label {
+  position: absolute;
+  right: 40px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: var(--veil);
+  font: 400 11px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.ring:hover .ring-label, .ring:focus-visible .ring-label { opacity: 1; }
+
+#theme {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--veil);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+#theme svg { width: 18px; height: 18px; }
+
+#hint {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  font: 400 11px/1 var(--mono);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-shadow: 0 0 12px var(--veil);
+  transition: opacity 0.6s;
+  pointer-events: none;
+}
+#hint.gone { opacity: 0; }
+
+.meter {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #9ff;
+  font: 11px/1.2 var(--mono);
+  pointer-events: none;
+}
+
+/* Phones: the panel becomes a bottom sheet and the gauge a row at the top. */
+@media (max-width: 640px) {
+  .panel {
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: auto;
+    padding: 20px 20px 18px;
+    border-radius: 20px;
+  }
+  .proof { font-size: 13px; }
+  #gauge { top: max(14px, env(safe-area-inset-top)); left: 12px; right: auto; transform: none; flex-direction: row; }
+  .ring { width: 28px; height: 28px; } /* ten fit beside the theme button on the narrowest phones */
+  .ring-label { display: none; }
+  #hint { display: none; }
+}
+
+/* Small phones: a tighter sheet leaves room above it for the portal. */
+@media (max-width: 640px) and (max-height: 700px) {
+  .panel { padding: 16px 16px 14px; }
+  .title { margin-top: 10px; font-size: 26px; }
+  .line { margin-top: 8px; font-size: 16px; }
+  .proof { margin-top: 10px; gap: 6px; font-size: 12.5px; }
+  .links { margin-top: 12px; }
+  .links a { padding: 9px 12px; }
+}
+
+/* Landscape screens up to laptop size: a narrower panel leaves the right side to the portal. */
+@media (orientation: landscape) and (max-width: 1280px) {
+  .panel { width: min(28rem, 44vw); }
+}
+
+/* Landscape phones: a compact panel down the left side. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .panel {
+    left: max(12px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: min(24rem, 46vw);
+    padding: 14px 16px 12px;
+    border-radius: 16px;
+  }
+  .title { margin-top: 8px; font-size: 24px; }
+  .line { margin-top: 6px; font-size: 15px; }
+  .proof { margin-top: 8px; gap: 4px; font-size: 12px; line-height: 1.4; }
+  .links { margin-top: 10px; }
+  .links a { padding: 8px 11px; font-size: 11px; }
+  #theme { top: 10px; width: 40px; height: 40px; }
+  #hint { display: none; }
+}
+
+/* No WebGL2, or the worlds failed to load: a plain, scrollable page of panels. */
+.flat, .flat body { overflow: auto; height: auto; touch-action: auto; }
+.flat #stage, .flat #gauge, .flat #hint { display: none; }
+.flat #panels { display: grid; gap: 20px; padding: 80px 20px 40px; justify-items: center; }
+.flat .panel { position: static; opacity: 1; visibility: visible; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #stage, .panel, .ring::before, #hint { transition: none; }
 }
