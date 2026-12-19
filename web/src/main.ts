@@ -8,7 +8,7 @@ import { createEngine, type Effects, type Engine } from './engine.ts'
 import { createScroll } from './input.ts'
 import { createMenu } from './menu.ts'
 import { createPanels } from './panels.ts'
-import { loadDepths, pickFormat, preload } from './plates.ts'
+import { loadDepths, pickFormat, preload, setDetail } from './plates.ts'
 import { createResidency } from './residency.ts'
 import { createSound } from './sound.ts'
 import { createStories } from './story.ts'
@@ -20,6 +20,9 @@ const READY_LATEST = 12000 // ms: show whatever is painted by then, even if the 
 const PEEK = 0.04 // how far a hovered portal draws the camera in, in worlds of scroll
 const SLOW = 1 / 40 // frames slower than this on average, in seconds, make the canvas less dense, then the lens lighter
 const IDLE = 30000 // ms without input before the worlds slow to a hold, to save battery
+const WARP_OUT = 0.45 // seconds for the lens to shut on a warp to a far world
+const WARP_IN = 0.9 // seconds for it to open again on arrival
+const WARP_LATEST = 8000 // ms: open on whatever is painted by then
 
 const root = document.documentElement
 const canvas = document.querySelector<HTMLCanvasElement>('#stage')!
@@ -28,6 +31,14 @@ const count = document.querySelector<HTMLElement>('#intro .count')!
 const themeButton = document.querySelector<HTMLButtonElement>('#theme')!
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 const debug = new URLSearchParams(location.search).has('debug')
+// On a slow connection or with data saving on, the worlds skip their sharper crops and their loops
+// and only the next world is kept ready (see residency.ts).
+const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+const lite = net?.saveData === true || /2g|3g/.test(net?.effectiveType ?? '')
+setDetail(!lite)
+/** The world a link names (#petri), or the first. */
+const linked = () => Math.max(0, WORLDS.findIndex((w) => location.hash === `#${w.id}`))
+const start = linked()
 
 let theme: Theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'
 const showTheme = () => {
@@ -40,20 +51,27 @@ showTheme()
 let engine: Engine | null = null
 try {
   await pickFormat()
-  if ('WebGL2RenderingContext' in window) preload(WORLDS[0].layers, theme) // the first world loads alongside the code and depth maps
+  if ('WebGL2RenderingContext' in window) preload(WORLDS[start].layers, theme) // the first world loads alongside the code and depth maps
   await loadDepths(WORLDS.flatMap((w) => w.layers))
   engine = createEngine(canvas, WORLDS, theme, () => { residency?.relayout(); wake() }) // a lost GPU context came back
 } catch {
   engine = null
 }
-const residency = engine && createResidency(engine, WORLDS, theme, () => wake())
+const residency = engine && createResidency(engine, WORLDS, theme, start, lite, () => wake())
 const scroll = engine && createScroll(reduced, () => {
   hint.classList.add('gone')
   stir()
 })
-const go = (j: number) => { // warps forwards through the worlds in between
-  const k = Math.floor(scroll!.target - REST + 1e-6)
-  scroll!.go(REST + k + wrap(j - wrap(k, WORLDS.length), WORLDS.length))
+// Going to a world: the next one is a dive; a farther one is a warp, so the worlds in between (not
+// painted yet) never flash past: the lens shuts with a rush, the view moves while it is dark, and it
+// opens on the world once that is painted.
+let warp: { to: number; landed: boolean; since: number } | null = null
+const go = (j: number) => {
+  const k = Math.floor(scroll!.target - REST + 1e-6), d = wrap(j - wrap(k, WORLDS.length), WORLDS.length)
+  if (d < 2 || reduced || !root.classList.contains('ready')) return scroll!.go(REST + k + d)
+  warp = { to: k + d, landed: false, since: 0 }
+  root.classList.add('warping')
+  stir()
 }
 const hud = {
   zoom: document.querySelector<HTMLElement>('#zoom')!,
@@ -69,13 +87,13 @@ try {
 const sound = createSound(WORLDS)
 const cursor = engine && !reduced && matchMedia('(pointer: fine)').matches ? createCursor(root) : null
 
-let running = false, last = 0, fade = 0, shownWorld = 0, revealFrom = -1
+let running = false, last = 0, fade = 0, shownWorld = start, revealFrom = -1, opened = reduced ? 1 : 0, shut = 0, linkedWorld = start
 const clock0 = performance.now()
 // The worlds' own clock, in seconds, for the motes, the grain and the breathing camera: it runs at
 // `life` speed, which eases to 0 once no one has touched the page for IDLE and back up on input.
 let ambient = 0, life = reduced ? 0 : 1, stirred = clock0
 const look = { x: 0, y: 0, tx: 0, ty: 0 }
-const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, light: false, pointer: [0, 0], push: 0, live: !reduced }
+const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, light: false, pointer: [0, 0], push: 0, live: !reduced && !lite }
 let onStage = false, overPortal = false, peek = 0 // the mouse is over the scene, over the portal; how far it peeks in
 
 /** Whether a point (NDC) is inside the portal on screen, while its world rests. */
@@ -121,16 +139,36 @@ function tick(now: number) {
     if (fade === 0) residency!.settle()
     busy = true
   }
-  if (revealFrom >= 0 && fx.reveal < 1) {
-    fx.reveal = 1 - (1 - Math.min((time - revealFrom) / REVEAL, 1)) ** 3
+  if (revealFrom >= 0 && opened < 1) {
+    opened = 1 - (1 - Math.min((time - revealFrom) / REVEAL, 1)) ** 3
     busy = true
   }
+  if (warp) { // shut the lens, move while it is dark, then wait for the world to be painted
+    busy = true
+    if (!warp.landed) {
+      shut = Math.min(1, shut + dt / WARP_OUT)
+      if (shut === 1) {
+        sc.jump(warp.to) // the world's start view: it drifts onto its resting point as the lens opens
+        warp.landed = true
+        warp.since = now
+      }
+    } else if (engine!.progress(wrap(warp.to, WORLDS.length), theme) >= 1 || now - warp.since > WARP_LATEST) {
+      sc.go(warp.to + REST)
+      warp = null
+      root.classList.remove('warping')
+    }
+  } else if (shut > 0) {
+    shut = Math.max(0, shut - dt / WARP_IN)
+    busy = true
+  }
+  const open = 1 - shut * shut * (3 - 2 * shut)
+  fx.reveal = opened * open
   // the camera breathes, a slow drift on top of where the pointer steers it
   const bx = 0.34 * Math.sin(ambient * 0.23) + 0.16 * Math.sin(ambient * 0.61 + 1.3) // 0 with reduced motion, as ambient stays 0
   const by = 0.28 * Math.sin(ambient * 0.19 + 0.7) + 0.12 * Math.sin(ambient * 0.53 + 2.1)
   fx.time = ambient
-  fx.live = life > 0 // the loops hold their frame once the worlds have stilled
-  fx.velocity = sc.velocity
+  fx.live = life > 0 && !lite // the loops hold their frame once the worlds have stilled
+  fx.velocity = sc.velocity + (warp && !warp.landed ? 8 * shut : 0) // the warp's rush, in the lens's zoom blur
   const start = performance.now()
   // hovering a portal draws the camera a little way in, and a click goes through it
   const over = onStage && inPortal(fx.pointer[0], fx.pointer[1])
@@ -145,6 +183,7 @@ function tick(now: number) {
   if (Math.abs(peek - lean) > 1e-3) busy = true
   engine!.render(sc.pos + peek * PEEK, Math.max(-1, Math.min(1, look.x + bx)), Math.max(-1, Math.min(1, look.y + by)), fade * fade * (3 - 2 * fade), fx)
   residency!.at(wrap(Math.floor(sc.pos), WORLDS.length))
+  linkTo(sc.pos)
   panels!.update(sc.pos, time, engine!.zoomAt(sc.pos) - engine!.zoomAt(REST))
   sound.update(sc.pos, engine!.speed(), theme)
   cursor?.update(dt)
@@ -179,6 +218,16 @@ function tick(now: number) {
   if (busy) requestAnimationFrame(tick)
 }
 
+/** The address names the world resting on screen (none for the first), so it can be shared or bookmarked. */
+function linkTo(pos: number) {
+  const k = Math.round(pos - REST)
+  if (warp || Math.abs(pos - REST - k) > 0.02) return
+  const i = wrap(k, WORLDS.length)
+  if (i === linkedWorld) return
+  linkedWorld = i
+  history.replaceState(null, '', i ? `#${WORLDS[i].id}` : location.pathname + location.search)
+}
+
 let built = false, rebuildTimer = 0
 
 /** Sizes the canvas to the screen at the current density and lays the worlds out for it. */
@@ -203,19 +252,22 @@ function arrive() {
   if (root.classList.contains('ready')) return
   root.classList.add('ready')
   revealFrom = (performance.now() - clock0) / 1000
-  scroll!.target = REST // the first panel rises in as the camera settles
+  scroll!.target = start + REST // the first panel rises in as the camera settles
   wake()
 }
 
-if (!engine) root.classList.add('flat') // the panels become a plain page
+if (!engine) { // the panels become a plain page, scrolled to a linked world
+  root.classList.add('flat')
+  if (start) document.querySelector(`#world-${WORLDS[start].id}`)?.closest('.panel')?.scrollIntoView()
+}
 else {
-  scroll!.pos = scroll!.target = 0
+  scroll!.pos = scroll!.target = start
   // Panels are measured to frame each portal, so wait for their real font sizes.
   document.fonts.ready.then(() => new ResizeObserver(fit).observe(canvas))
   residency!.ready.then(arrive)
   setTimeout(arrive, READY_LATEST)
   const counting = setInterval(() => {
-    count.textContent = String(Math.round(engine.progress(0, theme) * 100)).padStart(3, '0')
+    count.textContent = String(Math.round(engine.progress(start, theme) * 100)).padStart(3, '0')
     if (root.classList.contains('ready')) clearInterval(counting)
   }, 50)
 
@@ -246,6 +298,10 @@ else {
   canvas.addEventListener('click', (e) => { // a click or tap on the portal goes through it
     if (inPortal((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)) go(wrap(Math.floor(scroll!.pos) + 1, WORLDS.length))
   })
+  addEventListener('hashchange', () => { // a link to another world, followed on this page
+    linkedWorld = linked()
+    go(linkedWorld)
+  })
   document.addEventListener('visibilitychange', () => {
     sound.pause(document.hidden)
     if (!document.hidden) stir()
@@ -264,6 +320,7 @@ themeButton.addEventListener('click', () => {
   void residency!.switchTo(next).then(() => {
     if (theme !== next) return // switched again meanwhile
     themeButton.removeAttribute('aria-busy')
+    sound.chime(next, scroll!.pos)
     if (reduced || !('startViewTransition' in document)) {
       showTheme()
       engine.setTheme(next)

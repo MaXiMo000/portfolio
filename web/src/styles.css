@@ -372,6 +372,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 #controls svg { width: 18px; height: 18px; }
 #theme:hover { transform: rotate(180deg); }
 #theme[aria-busy='true'] svg { animation: turn 0.9s linear infinite; }
+/* a warp to a far world: the panels step aside while the lens is shut (main.ts) */
+.warping #panels { opacity: 0; transition: opacity 0.3s var(--out); }
 @keyframes turn { to { transform: rotate(1turn); } }
 #menu { padding: 0 16px 0 14px; font: 500 11.5px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; }
 #sound path { transform-origin: 50% 50%; transform: scaleY(0.25); transition: transform 0.4s var(--out); }

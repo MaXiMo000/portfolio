@@ -10,13 +10,14 @@ import type { Theme, World } from './worlds.ts'
 // fills the screen at the end of the dive; the previous one only when scrolling back, and the one
 // after next is still small through two portals.
 const AROUND: [number, number][] = [[0, 1], [1, 1], [-1, 0.5], [2, 0.25]]
+const AROUND_LITE = AROUND.slice(0, 2) // on a slow connection, only what the next dive needs
 const RETRY = 4000 // milliseconds before trying a failed world again
 const THEMES: Theme[] = ['day', 'night']
 
-/** `painted` is called whenever something new can be drawn. */
-export function createResidency(engine: Engine, worlds: World[], theme: Theme, painted: () => void) {
-  const n = worlds.length
-  let world = 0, again = false, failed = false, running: Promise<void> | null = null
+/** Starts at world `first`; `lite` keeps fewer worlds; `painted` is called whenever something new can be drawn. */
+export function createResidency(engine: Engine, worlds: World[], theme: Theme, first: number, lite: boolean, painted: () => void) {
+  const n = worlds.length, around = lite ? AROUND_LITE : AROUND
+  let world = first, again = false, failed = false, running: Promise<void> | null = null
   let replan = () => {} // cuts short the download a pass is waiting on
   let themes: Theme[] = [theme] // the theme on screen first, then one fading out
   let settled: () => void = () => {}
@@ -36,7 +37,7 @@ export function createResidency(engine: Engine, worlds: World[], theme: Theme, p
   /** One pass over the worlds to keep; stops early when the camera moves on. */
   async function pass() {
     const keep = new Map<number, number>()
-    for (const [d, sharpness] of AROUND) if (!keep.has(wrap(world + d, n))) keep.set(wrap(world + d, n), sharpness)
+    for (const [d, sharpness] of around) if (!keep.has(wrap(world + d, n))) keep.set(wrap(world + d, n), sharpness)
     // Let go first: a warp through many worlds cuts passes short and must not stack them up.
     for (let i = 0; i < n; i++) {
       for (const t of THEMES) if (!keep.has(i) || !themes.includes(t)) engine.release(i, t)

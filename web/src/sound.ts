@@ -1,6 +1,7 @@
 // An optional soundscape, generated in the browser with no audio files. Each world holds a soft
-// chord, a dive crossfades it into the next world's, and wind rises with the dive's speed; links
-// and buttons answer a hover with a quiet tick. Silent until the visitor turns it on.
+// chord, a dive crossfades it into the next world's, and wind rises with the dive's speed. Passing
+// through a portal rings the arriving world's chord with a rush of air, a theme switch chimes, and
+// links and buttons answer a hover with a quiet tick. Silent until the visitor turns it on.
 import { smooth, wrap } from './camera.ts'
 import type { Theme, World } from './worlds.ts'
 
@@ -26,8 +27,9 @@ interface Bank { gain: GainNode; oscs: OscillatorNode[][]; world: number; level:
 export function createSound(worlds: World[]) {
   let ctx: AudioContext | null = null, on = false
   let master: GainNode, pad: BiquadFilterNode, wind: GainNode, windTone: BiquadFilterNode
+  let verb: ConvolverNode, noise: AudioBuffer
   const banks: Bank[] = []
-  let windLevel = -1, tone = -1
+  let windLevel = -1, tone = -1, passed = NaN // passed: the world the last portal led into
 
   /** Builds the graph on the first switch-on (browsers only allow audio after a gesture). */
   function build(c: AudioContext) {
@@ -36,7 +38,8 @@ export function createSound(worlds: World[]) {
     master.connect(c.createDynamicsCompressor()).connect(c.destination)
 
     // a generated room: decaying noise as the reverb's impulse
-    const verb = c.createConvolver(), length = Math.round(c.sampleRate * 3)
+    verb = c.createConvolver()
+    const length = Math.round(c.sampleRate * 3)
     const impulse = c.createBuffer(2, length, c.sampleRate)
     for (let ch = 0; ch < 2; ch++) {
       const d = impulse.getChannelData(ch)
@@ -75,7 +78,8 @@ export function createSound(worlds: World[]) {
     }
 
     // wind: looped noise through a band-pass, louder and brighter the faster the dive
-    const noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0)
+    noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)
+    const d = noise.getChannelData(0)
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
     const source = c.createBufferSource()
     source.buffer = noise
@@ -104,6 +108,42 @@ export function createSound(worlds: World[]) {
     }
   }
 
+  /** A soft note at a MIDI pitch, starting at t, into the room. */
+  function bell(c: AudioContext, midi: number, t: number, level: number, decay: number) {
+    const o = c.createOscillator(), g = c.createGain()
+    o.frequency.value = hz(midi)
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(level, t + 0.01)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + decay)
+    o.connect(g)
+    g.connect(master)
+    g.connect(verb)
+    o.start(t)
+    o.stop(t + decay + 0.05)
+  }
+
+  /** Through a portal into world j: a rush of air falling away and the top of its chord; a warp rushes longer. */
+  function pass(c: AudioContext, j: number, warp: boolean) {
+    const t = c.currentTime, length = warp ? 1.1 : 0.6
+    const air = c.createBufferSource(), band = c.createBiquadFilter(), g = c.createGain()
+    air.buffer = noise
+    band.type = 'bandpass'
+    band.Q.value = 1.2
+    band.frequency.setValueAtTime(2600, t)
+    band.frequency.exponentialRampToValueAtTime(350, t + length)
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(warp ? 0.16 : 0.09, t + 0.06)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length)
+    air.connect(band).connect(g)
+    g.connect(master)
+    g.connect(verb)
+    air.start(t)
+    air.stop(t + length + 0.05)
+    const notes = CHORDS[worlds[j].id] ?? CHORDS.desk
+    bell(c, notes[3] + 12, t + 0.05, 0.035, 1.6)
+    bell(c, notes[2] + 12, t + 0.12, 0.025, 1.4)
+  }
+
   return {
     get on() { return on },
     /** Turns the sound on or off; returns whether it is now on. */
@@ -128,6 +168,10 @@ export function createSound(worlds: World[]) {
     update(u: number, speed: number, theme: Theme) {
       if (!ctx || !on) return
       const now = ctx.currentTime, n = worlds.length, k = Math.floor(u), x = smooth(0.5, 0.97, u - k)
+      if (k !== passed) {
+        if (k > passed) pass(ctx, wrap(k, n), k - passed > 1) // only going in: scrolling back out is quiet
+        passed = k
+      }
       // banks alternate by world, so the one fading in is always the one already tuned
       set(banks[((k % 2) + 2) % 2], wrap(k, n), 1 - x, now)
       set(banks[(((k + 1) % 2) + 2) % 2], wrap(k + 1, n), x, now)
@@ -142,6 +186,14 @@ export function createSound(worlds: World[]) {
         pad.frequency.setTargetAtTime(t ? 1400 : 800, now, 0.5)
         tone = t
       }
+    },
+    /** Two soft notes of the world on screen: rising into day, falling into night. */
+    chime(theme: Theme, u: number) {
+      if (!ctx || !on) return
+      const t = ctx.currentTime, notes = CHORDS[worlds[wrap(Math.floor(u), worlds.length)].id] ?? CHORDS.desk
+      const [a, b] = theme === 'day' ? [notes[1] + 12, notes[3] + 12] : [notes[3] + 12, notes[1] + 12]
+      bell(ctx, a, t, 0.04, 1.2)
+      bell(ctx, b, t + 0.13, 0.04, 1.6)
     },
     /** A quiet tick, for hovering something clickable. */
     tick() {
