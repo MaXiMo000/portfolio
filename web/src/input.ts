@@ -1,12 +1,14 @@
 // Scroll position, in worlds: whole numbers are world starts. Wheel and touch scrub a target that a
-// critically damped spring follows, so the zoom glides with the hand and stops where it stops; near
-// a world's resting point it eases onto it, panel fully shown. Keys and the gauge move from rest to
-// rest. With reduced motion, input steps a whole world at a time and the view jumps.
+// critically damped spring follows, so the zoom glides with the hand. Once the hand rests it lands on
+// a world, panel fully shown: soon on a nearby resting point, a little later from mid-dive, onwards
+// or back by which way it was going. Keys and the gauge move from rest to rest. With reduced motion, input steps a whole world at a time and the view jumps.
 import { REST } from './camera.ts'
 
 const RATE = 5.2 // spring rate, 1/s
 const SETTLE = 0.45 // seconds without input before easing onto a nearby resting point
-const SNAP = 0.16 // how near a resting point (in worlds) the view must stop to ease onto it
+const SNAP = 0.16 // how near a resting point (in worlds) counts as nearby
+const LAND = 1.2 // seconds without input before landing on a world from mid-dive
+const CARRY = 0.3 // how far into a dive (in worlds) going on lands on the next world rather than back
 const LEAD = 1.4 // furthest the target may run ahead of the view, in worlds
 const WHEEL = 1.6 // wheel travel per world, in screen heights
 const SWIPE = 1.1 // swipe travel per world, in screen heights
@@ -22,11 +24,23 @@ interface Scroll {
   go(target: number): void
 }
 
+/**
+ * Where a view resting at scroll position x lands, going `heading` (±1): on a nearby resting point,
+ * or, once `late`, from mid-dive onto the world ahead or back by how far in it is. Null: not yet.
+ */
+export function landing(x: number, heading: number, late: boolean): number | null {
+  const k = Math.floor(x - REST), f = x - REST - k
+  if (f < SNAP) return REST + k
+  if (f > 1 - SNAP) return REST + k + 1
+  if (!late) return null
+  return REST + k + Number(heading > 0 ? f > CARRY : f > 1 - CARRY)
+}
+
 /** Input inside a dialog (the index) belongs to it, not to the dive. */
 const inDialog = (e: Event) => (e.target as Element | null)?.closest?.('dialog') != null
 
 export function createScroll(reduced: boolean, onInput: () => void): Scroll {
-  let vel = 0, quiet = 0, settled = true
+  let vel = 0, quiet = 0, settled = true, heading = 1 // heading: which way the last input went
   let dragging = false, pointer = -1, lastY = 0, lastT = 0, swipeVel = 0, swiped = 0
   let wheelAt = -1e9, wheelSum = 0, wheelDone = false
 
@@ -37,9 +51,11 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
     update(dt) {
       quiet += dt
       if (!settled && !dragging && quiet > SETTLE) {
-        settled = true
-        const x = s.target - REST, k = Math.round(x)
-        if (Math.abs(x - k) < SNAP) s.target = REST + k
+        const to = landing(s.target, heading, quiet > LAND)
+        if (to !== null) {
+          settled = true
+          s.target = to
+        }
       }
       if (reduced) {
         const moved = s.pos !== s.target
@@ -69,6 +85,7 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
 
   function nudge(d: number) {
     if (!d) return
+    heading = Math.sign(d)
     s.target = Math.min(Math.max(s.target + d, s.pos - LEAD), s.pos + LEAD)
     quiet = 0
     settled = false

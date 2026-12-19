@@ -63,9 +63,11 @@ soundscape, generated in the browser with no audio files, gives each world a cho
 into the next on a dive, with wind that rises with the dive's speed.
 
 Only the world on screen and its neighbours hold textures, at full or reduced sharpness; images are
-decoded while their textures are painted, then let go. The first world's plates are fetched as soon
-as the code starts, alongside the depth maps. A theme switch paints the new theme first,
-crossfades, then frees the old one. A world's loops play only while it is drawn near the camera,
+decoded while their textures are painted, then let go. Decoding and drawing happen in a worker, so
+painting never holds up a frame: the page only uploads each finished texture. The first world's
+plates are fetched as soon as the code starts, alongside the depth maps. A theme switch waits only
+for the world on screen to paint in the new theme, crossfades, then frees the old one; the
+neighbours follow behind, their portals shut until they are ready. A world's loops play only while it is drawn near the camera,
 pause when out of sight and let go of their video with its textures.
 
 On a screen that cannot keep up, the canvas first drops to one pixel per CSS pixel; if frames are
@@ -96,15 +98,17 @@ web/
     sound.ts          the optional generated soundscape
     plates.ts         loads a world's plate images and depth maps
     residency.ts      keeps nearby worlds painted and lets go of the rest
-    textures.ts       paints part of a plate into a GPU texture
-    input.ts          wheel, touch and keyboard scroll: a damped spring that eases onto nearby worlds
+    compose.ts        decodes plate images and composes them into texture pixels
+    paint.worker.ts   runs compose.ts off the page's thread
+    textures.ts       sizes plate textures and uploads them to the GPU
+    input.ts          wheel, touch and keyboard scroll: a damped spring that lands on a world once the hand rests
     styles.css, fonts.css
     scenes/           one manifest per world
   public/
     worlds/           the rendered plates and screen loops, by world
     case/             each case study's screens (WebP, or animated SVG terminal demos), by world
     fonts/            self-hosted woff2
-  tests/              geometry and living-layer tests (node --test)
+  tests/              geometry, scroll and living-layer tests (node --test)
 ```
 
 ## Running it

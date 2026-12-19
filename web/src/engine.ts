@@ -11,7 +11,7 @@ import {
 import { createMotes, type MoteView } from './motes.ts'
 import { depthImage } from './plates.ts'
 import { createPost } from './post.ts'
-import { paintTexture } from './textures.ts'
+import { free, textureSize, uploadTexture } from './textures.ts'
 import type { Clip as ClipSource, Layer, Painter, Portal, Theme, World } from './worlds.ts'
 
 const MAX_DEPTH = 6
@@ -164,7 +164,7 @@ interface Plate {
   textures: Texture[]
   clips: Clip[]
 }
-interface Scene { plates: Plate[]; portal: number; mask: Quad; far: number }
+interface Scene { plates: Plate[]; portal: number; mask: Quad; far: number; released: number[] } // released: by theme, how often its textures were freed
 
 export interface Engine {
   /**
@@ -176,8 +176,8 @@ export interface Engine {
   layout(): void
   /** Whether world i has textures to paint for a theme at `sharpness` (1 is full detail, 0.5 half as many texels across). */
   stale(i: number, theme: Theme, sharpness: number): boolean
-  /** Paints world i's stale textures for a theme until `deadline` (performance.now()); true once done. */
-  paint(i: number, theme: Theme, sharpness: number, deadline: number): boolean
+  /** Paints one of world i's stale textures for a theme; false once none is left (or the GPU context is lost). */
+  paint(i: number, theme: Theme, sharpness: number): Promise<boolean>
   /** Frees world i's textures for a theme. */
   release(i: number, theme: Theme): void
   /** Draws scroll position u (in worlds; whole numbers are world starts). Unpainted plates are skipped. */
@@ -241,7 +241,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
       clips: (l.clips ?? []).map(clipOf),
     }))
     const { cx, cy, hw, hh } = w.portal, m = 1.1 // the mask quad covers the opening and its soft edge
-    return { plates, portal: w.portal.layer, mask: [cx - hw * m, cy - hh * m, cx + hw * m, cy + hh * m], far: Math.max(...plates.map((p) => p.far)) }
+    return { plates, portal: w.portal.layer, mask: [cx - hw * m, cy - hh * m, cx + hw * m, cy + hh * m], far: Math.max(...plates.map((p) => p.far)), released: [0, 0] }
   })
 
   let loc: Record<string, WebGLUniformLocation | null> = {}
@@ -363,27 +363,40 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
 
   const isStale = (t: Texture, th: number, sharpness: number) => t.painted[th] !== version || t.sharpness[th] !== sharpness
 
-  /** Paints world i's out-of-date textures for a theme until `deadline` (performance.now()); true once none are left. */
-  function paintWorld(i: number, th: number, sharpness: number, deadline: number) {
-    for (const p of scenes[i].plates) {
+  /**
+   * Paints one of world i's out-of-date textures for a theme; false once none is left. The pixels are
+   * painted elsewhere (see compose.ts), so only their upload happens here, and a texture freed or a
+   * context lost meanwhile drops them.
+   */
+  async function paintNext(i: number, th: number, sharpness: number) {
+    if (lost) return false
+    const sc = scenes[i]
+    for (const p of sc.plates) {
       for (const t of p.textures) {
         if (!isStale(t, th, sharpness)) continue
-        if (performance.now() > deadline) return false
-        const tex = (t.gl[th] ??= gl.createTexture())
-        const theme = th ? 'night' : 'day'
+        const want = t.want, at = version, released = sc.released[th], theme = THEME_NAMES[th]
         // no sharper than the images it is painted from (they are decoded while this runs)
-        const density = Math.min(t.want.density * sharpness, p.density?.(t.want.rect, theme) ?? Infinity)
-        t.texels[th] = paintTexture(gl, tex, p.paint, theme, t.want.rect, density, maxTexture, p.aspect)
-        t.shown[th] = t.want
-        t.painted[th] = version
+        const density = Math.min(want.density * sharpness, p.density?.(want.rect, theme) ?? Infinity)
+        const [w, h] = textureSize(want.rect, density, maxTexture, p.aspect)
+        const pixels = await p.paint(want.rect, w, h, theme)
+        if (lost || sc.released[th] !== released) {
+          free(pixels)
+          return !lost
+        }
+        uploadTexture(gl, (t.gl[th] ??= gl.createTexture()), pixels)
+        t.texels[th] = w * h
+        t.shown[th] = want
+        t.painted[th] = at // if the layout changed meanwhile, it shows what it holds and is painted again
         t.sharpness[th] = sharpness
+        return true
       }
     }
-    return true
+    return false
   }
 
   /** Frees world i's textures for one theme; they are painted again when needed. */
   function release(i: number, th: number) {
+    scenes[i].released[th]++
     for (const p of scenes[i].plates) {
       for (const t of p.textures) {
         gl.deleteTexture(t.gl[th])
@@ -752,7 +765,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], theme: 
     },
     layout,
     stale: (i, t, sharpness) => scenes[i].plates.some((p) => p.textures.some((x) => isStale(x, themeIndex(t), sharpness))),
-    paint: (i, t, sharpness, deadline) => paintWorld(i, themeIndex(t), sharpness, deadline),
+    paint: (i, t, sharpness) => paintNext(i, themeIndex(t), sharpness),
     release: (i, t) => release(i, themeIndex(t)),
     render,
     zoomAt,

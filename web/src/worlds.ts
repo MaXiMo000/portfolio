@@ -15,7 +15,8 @@ import workshopScene from './scenes/workshop.json' with { type: 'json' }
 import homeScene from './scenes/home.json' with { type: 'json' }
 
 export type Theme = 'day' | 'night'
-export type Painter = (g: CanvasRenderingContext2D, w: number, h: number, theme: Theme) => void
+/** Paints the `r` part of a plate (in its uv) at `w` by `h` texels, ready to upload. */
+export type Painter = (r: Rect, w: number, h: number, theme: Theme) => Promise<ImageBitmap | HTMLCanvasElement>
 
 /**
  * One plate of a world, listed far to near in drawing order. `z` is its nearest depth; a depth map,

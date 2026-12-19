@@ -1,10 +1,11 @@
 // Rendered worlds: each one's manifest (written by the Blender plate pipeline) describes its
 // layers, their depth maps and their images for each theme; the images live in /worlds/<id>/.
-// Images are decoded only while their textures are painted, then let go.
+// Images are decoded only while their textures are painted, then let go. Decoding and drawing
+// happen in a worker (see compose.ts) wherever the browser can draw there.
 import type { Span } from './camera.ts'
+import { createComposer, download, type Box, type Job, type Reply, type Request } from './compose.ts'
 import type { Layer, Portal, Theme } from './worlds.ts'
 
-type Box = [number, number, number, number] // x, y, width, height in plate uv
 interface Image { src: string; rect: Box }
 export interface Manifest {
   portal: Portal
@@ -18,8 +19,53 @@ export interface Manifest {
   }[]
 }
 
-const bitmaps = new Map<string, ImageBitmap>()
-const early = new Map<string, Promise<Blob>>() // plates fetched before the first load() asks for them
+/** Decodes and paints plate images: in a worker where it can, on this thread otherwise. */
+interface Backend {
+  preload(urls: string[]): void
+  load(urls: string[]): Promise<[string, number][]>
+  unload(urls: string[]): void
+  paint(job: Job): Promise<ImageBitmap | HTMLCanvasElement>
+}
+
+/** Paints on this thread, through one canvas that each paint reuses. */
+function here(): Backend {
+  const canvas = document.createElement('canvas')
+  const c = createComposer((w, h) => Object.assign(canvas, { width: w, height: h })) // resizing also clears it
+  return { preload: c.preload, load: c.load, unload: c.unload, paint: async (job) => c.paint(job) }
+}
+
+/** Paints in a worker; if the worker cannot run, everything it was asked fails and painting moves here. */
+function worker(): Backend {
+  const w = new Worker(new URL('./paint.worker.ts', import.meta.url), { type: 'module' })
+  const pending = new Map<number, { resolve: (v: never) => void; reject: (e: Error) => void }>()
+  let next = 0
+  w.onmessage = ({ data: r }: MessageEvent<Reply>) => {
+    const p = pending.get(r.id)
+    pending.delete(r.id)
+    if (r.error === undefined) p?.resolve(r.result as never)
+    else p?.reject(new Error(r.error))
+  }
+  w.onerror = () => {
+    painter = here()
+    for (const p of pending.values()) p.reject(new Error('the paint worker stopped'))
+    pending.clear()
+  }
+  const ask = <T>(m: Request & { id: number }) => new Promise<T>((resolve, reject) => {
+    pending.set(m.id, { resolve, reject })
+    w.postMessage(m)
+  })
+  return {
+    preload: (urls) => w.postMessage({ op: 'preload', urls } satisfies Request),
+    load: (urls) => ask({ op: 'load', id: next++, urls }),
+    unload: (urls) => w.postMessage({ op: 'unload', urls } satisfies Request),
+    paint: (job) => ask({ op: 'paint', id: next++, job }),
+  }
+}
+
+let painter: Backend | null = null // made on first use, so the worlds' data also loads where there is no page (the build, tests)
+const paints = () => (painter ??= typeof OffscreenCanvas === 'function' && typeof Worker === 'function' ? worker() : here())
+const heights = new Map<string, number>() // of every image decoded so far, for how sharp a texture can be
+const depths = new Map<string, ImageBitmap>()
 
 // Every plate ships as WebP and as a smaller AVIF; the AVIF is used wherever it decodes.
 let avif = false
@@ -37,30 +83,6 @@ export async function pickFormat() {
   }
 }
 
-async function download(url: string) {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${url}: ${response.status}`)
-  return response.blob()
-}
-
-/** Fetches (or takes the early fetch of) and decodes an image; depth maps are data, so they skip colour management. */
-async function fetchBitmap(url: string, data = false) {
-  const blob = await (early.get(url) ?? download(url))
-  return createImageBitmap(blob, data ? { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } : {})
-}
-
-/** Decodes every url not held yet; if any fails, lets go of the rest and throws. */
-async function fetchAll(urls: string[], data = false) {
-  const wanted = urls.filter((u) => !bitmaps.has(u))
-  const results = await Promise.allSettled(wanted.map((u) => fetchBitmap(u, data)))
-  const failed = results.find((r) => r.status === 'rejected')
-  if (failed) {
-    for (const r of results) if (r.status === 'fulfilled') r.value.close()
-    throw failed.reason
-  }
-  results.forEach((r, i) => bitmaps.set(wanted[i], (r as PromiseFulfilledResult<ImageBitmap>).value))
-}
-
 /** A world's layers and portal from its manifest. A theme that is not rendered yet borrows the other's images. */
 export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Portal } {
   const url = (src: string) => `/worlds/${id}/${avif ? src.replace(/\.webp$/, '.avif') : src}`
@@ -75,23 +97,12 @@ export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Porta
       density(r, theme) {
         let best = 0
         for (const im of pick(theme)) {
-          const b = bitmaps.get(url(im.src)), [x, y, w, h] = im.rect
-          if (b && x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y) best = Math.max(best, b.height / h)
+          const b = heights.get(url(im.src)), [x, y, w, h] = im.rect
+          if (b && x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y) best = Math.max(best, b / h)
         }
         return best || Infinity
       },
-      paint(g, W, H, theme) {
-        const list = pick(theme), base = bitmaps.get(url(list[0].src))
-        if (!base) throw new Error(`${url(list[0].src)} is not loaded`)
-        list.forEach((im, k) => {
-          const b = k ? bitmaps.get(url(im.src)) : base
-          const [x, y, w, h] = im.rect
-          // a sharper crop only helps once the texture holds more texels than the base image has there
-          if (!b || (k && W * w <= (base.width / list[0].rect[2]) * w)) return
-          if (k) g.clearRect(x * W, y * H, w * W, h * H) // a crop replaces what is under it, so glass is not drawn twice
-          g.drawImage(b, x * W, y * H, w * W, h * H)
-        })
-      },
+      paint: (r, w, h, theme) => paints().paint({ images: pick(theme).map((im) => ({ url: url(im.src), rect: im.rect })), r, w, h }),
     }
   })
   return { layers, portal: m.portal }
@@ -101,34 +112,25 @@ const urlsOf = (layers: Layer[], theme: Theme) => layers.flatMap((l) => l.images
 
 /** Decodes what these layers draw for a theme. */
 export async function load(layers: Layer[], theme: Theme) {
-  try {
-    await fetchAll(urlsOf(layers, theme))
-  } finally {
-    early.clear() // early fetches serve the first load only; a failed one is fetched afresh on the retry
-  }
+  for (const [u, h] of await paints().load(urlsOf(layers, theme))) heights.set(u, h)
 }
 
 /** Starts fetching what these layers draw for a theme now, for the first load() to take. */
 export function preload(layers: Layer[], theme: Theme) {
-  for (const u of urlsOf(layers, theme)) {
-    const blob = download(u)
-    blob.catch(() => {}) // a failure surfaces when load() takes it
-    early.set(u, blob)
-  }
+  paints().preload(urlsOf(layers, theme))
 }
 
-/** Lets go of what these layers draw for a theme, once it is painted. */
+/** Lets go of what these layers draw for a theme: once it is painted, or once a load() that failed or was left behind ends. */
 export function unload(layers: Layer[], theme: Theme) {
-  for (const u of urlsOf(layers, theme)) {
-    bitmaps.get(u)?.close()
-    bitmaps.delete(u)
-  }
+  paints().unload(urlsOf(layers, theme))
 }
 
-/** Decodes every depth map (they are small and every texture layout needs them). */
+/** Decodes every depth map (they are small and every texture layout needs them); they are data, so they skip colour management. */
 export async function loadDepths(layers: Layer[]) {
-  await fetchAll(layers.flatMap((l) => (l.depth ? [l.depth.url] : [])), true)
+  await Promise.all(layers.flatMap((l) => (l.depth ? [l.depth.url] : [])).map(async (u) => {
+    depths.set(u, await createImageBitmap(await download(u), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+  }))
 }
 
 /** A loaded depth map. */
-export const depthImage = (url: string) => bitmaps.get(url)
+export const depthImage = (url: string) => depths.get(url)
