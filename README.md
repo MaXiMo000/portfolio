@@ -58,9 +58,12 @@ opened from its panel over its world, with every figure and screen taken from th
 repository. The screens load only once a case study opens. Hovering a portal
 draws the camera a little way in, and a click goes through it; passing through at speed floods the
 frame with light. The index in the
-corner lists every world; day and night spread from the toggle as a widening circle. An optional
-soundscape, generated in the browser with no audio files, gives each world a chord that crossfades
-into the next on a dive, with wind that rises with the dive's speed.
+corner lists every world; going to a far one warps there: the lens shuts with a rush and opens on
+the world once it is painted, so the worlds in between never flash past. Every world has its own
+address (`/#petri`), kept up to date as you dive, to share or bookmark. Day and night spread from the
+toggle as a widening circle. An optional soundscape, generated in the browser with no audio files,
+gives each world a chord that crossfades into the next on a dive, with wind that rises with the
+dive's speed; passing through a portal rings the arriving world's chord, and a theme switch chimes.
 
 Only the world on screen and its neighbours hold textures, at full or reduced sharpness; images are
 decoded while their textures are painted, then let go. Decoding and drawing happen in a worker, so
@@ -70,7 +73,8 @@ for the world on screen to paint in the new theme, crossfades, then frees the ol
 neighbours follow behind, their portals shut until they are ready. A world's loops play only while it is drawn near the camera,
 pause when out of sight and let go of their video with its textures.
 
-On a screen that cannot keep up, the canvas first drops to one pixel per CSS pixel; if frames are
+On a slow connection or with data saving on, the worlds load without their sharper crops and
+loops, and only the next world is kept ready. On a screen that cannot keep up, the canvas first drops to one pixel per CSS pixel; if frames are
 still slow, the lens turns lighter (no bloom, a zoom blur with half the samples, half the motes).
 After 30 seconds without input the motes, grain and breathing camera glide to a hold and the frame
 loop stops, saving battery; any input brings them back. With reduced motion the worlds hold still,
@@ -84,7 +88,7 @@ web/
   vite.config.ts      the build: panel markup, site origin, robots.txt, sitemap.xml
   check-build.mjs     verifies the built site (npm run check)
   src/
-    main.ts           wires canvas, scroll, panels, cursor and theme; runs the frame loop
+    main.ts           wires canvas, scroll, panels, cursor, theme, warps and world links; runs the frame loop
     worlds.ts         the chain of worlds, their motes and each panel's words
     markup.ts         panels, case studies, gauge and index as HTML
     panels.ts         scrubbed panel reveals, the gauge, the zoom readout, and where each portal should sit

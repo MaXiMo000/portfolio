@@ -22,6 +22,8 @@ interface Scroll {
   update(dt: number): boolean
   /** Moves to a resting point (a world's REST plus any whole number of worlds). */
   go(target: number): void
+  /** Puts the view at a position at once, at rest (for a warp, while the lens is shut). */
+  jump(to: number): void
 }
 
 /**
@@ -80,6 +82,11 @@ export function createScroll(reduced: boolean, onInput: () => void): Scroll {
       quiet = 0
       settled = true
       onInput()
+    },
+    jump(to) {
+      s.pos = s.target = to
+      s.velocity = vel = 0
+      settled = true
     },
   }
 

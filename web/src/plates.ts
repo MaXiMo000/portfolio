@@ -72,6 +72,13 @@ let avif = false
 // A 1×1 AVIF with alpha, as the plates have.
 const PROBE = 'AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAAXBtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAADRpbG9jAAAAAERAAAIAAQAAAAABlAABAAAAAAAAAB4AAgAAAAABsgABAAAAAAAAABAAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABhdjAxAAAAABVpbmZlAgAAAAACAABhdjAxAAAAAA5waXRtAAAAAAABAAAAr2lwcnAAAACKaXBjbwAAAAxhdjFDgSACAAAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQAcAAAAAA5waXhpAAAAAAEIAAAAOGF1eEMAAAAAdXJuOm1wZWc6bXBlZ0I6Y2ljcDpzeXN0ZW1zOmF1eGlsaWFyeTphbHBoYQAAAAAdaXBtYQAAAAAAAAACAAEDgQIDAAIEhAIFhgAAABppcmVmAAAAAAAAAA5hdXhsAAIAAQABAAAANm1kYXQSAAoHOAAG0BDQaTIRGUJjBMAANAAAAJBAyRxhQr4SAAoEGAAOVTIGGAAAARAP'
 
+let detail = true
+
+/** Whether plates load their sharper crops; set once, before any plate loads. */
+export function setDetail(on: boolean) {
+  detail = on
+}
+
 /** Picks the plates' format; call once, before any plate loads. */
 export async function pickFormat() {
   try {
@@ -87,7 +94,10 @@ export async function pickFormat() {
 export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Portal } {
   const url = (src: string) => `/worlds/${id}/${avif ? src.replace(/\.webp$/, '.avif') : src}`
   const layers = m.layers.map((l): Layer => {
-    const pick = (theme: Theme) => l.images[theme] ?? l.images.night ?? l.images.day ?? []
+    const pick = (theme: Theme) => {
+      const list = l.images[theme] ?? l.images.night ?? l.images.day ?? []
+      return detail ? list : list.slice(0, 1) // the base render alone, without its sharper crops
+    }
     return {
       z: l.z,
       span: l.span as Span,
