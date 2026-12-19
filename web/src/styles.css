@@ -371,6 +371,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 #controls button:hover { border-color: var(--ink-2); }
 #controls svg { width: 18px; height: 18px; }
 #theme:hover { transform: rotate(180deg); }
+#theme[aria-busy='true'] svg { animation: turn 0.9s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
 #menu { padding: 0 16px 0 14px; font: 500 11.5px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; }
 #sound path { transform-origin: 50% 50%; transform: scaleY(0.25); transition: transform 0.4s var(--out); }
 #sound[aria-pressed='true'] path { transform: none; animation: level 1.2s ease-in-out infinite alternate; }
@@ -637,4 +639,5 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   .ring::before, .ring-label, #hint, #intro, #controls button, .links a, .links a::before, .links .arrow, .entry, .entry::after, .entry .name { transition: none; }
   #index[open] .entry, #sound[aria-pressed='true'] path, #case[open] .case > * { animation: none; }
   #hint::after, #intro .name span { animation: none; }
+  #theme[aria-busy='true'] svg { animation: none; opacity: 0.5; }
 }

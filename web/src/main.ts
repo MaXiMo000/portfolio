@@ -260,8 +260,10 @@ themeButton.addEventListener('click', () => {
   theme = theme === 'night' ? 'day' : 'night'
   if (!engine) return showTheme()
   const next = theme
+  themeButton.setAttribute('aria-busy', 'true') // turns while the world on screen paints in the new theme
   void residency!.switchTo(next).then(() => {
     if (theme !== next) return // switched again meanwhile
+    themeButton.removeAttribute('aria-busy')
     if (reduced || !('startViewTransition' in document)) {
       showTheme()
       engine.setTheme(next)
