@@ -38,8 +38,8 @@ export function landing(x: number, heading: number, late: boolean): number | nul
   return REST + k + Number(heading > 0 ? f > CARRY : f > 1 - CARRY)
 }
 
-/** Input inside a dialog (the index) belongs to it, not to the dive. */
-const inDialog = (e: Event) => (e.target as Element | null)?.closest?.('dialog') != null
+/** Input inside a dialog (the index) or a popover (the contact card) belongs to it, not to the dive. */
+const inDialog = (e: Event) => (e.target as Element | null)?.closest?.('dialog, [popover]') != null
 
 export function createScroll(reduced: boolean, onInput: () => void): Scroll {
   let vel = 0, quiet = 0, settled = true, heading = 1 // heading: which way the last input went

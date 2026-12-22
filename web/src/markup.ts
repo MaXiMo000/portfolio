@@ -90,3 +90,37 @@ export function gaugeHTML(worlds: World[]) {
     `<button class="ring" type="button" style="--accent:${w.color}" aria-label="${escape(w.panel.title)}">`
     + `<span class="ring-label" aria-hidden="true">${escape(w.panel.title)}</span></button>`).join('')
 }
+
+/** The contact card behind the corner button: the ways to reach me from the last world, one tap from any world. */
+export function contactHTML(worlds: World[]) {
+  const home = worlds.find((w) => w.id === 'home')
+  if (!home) throw new Error('the worlds have no home world to take contact links from')
+  return `<p class="heading" id="contact-title">Get in touch</p><ul>` + home.panel.links.map((l) => {
+    const text = l.href.startsWith('mailto:') ? l.href.slice('mailto:'.length) : l.label
+    return `<li><a href="${escape(l.href)}">${escape(text)}</a></li>`
+  }).join('') + `</ul>`
+}
+
+/**
+ * A world's own page (/petri): the same page with that world's title, description, address and
+ * preview image, so a shared link shows that world. The page script opens on it (see main.ts).
+ */
+export function worldPage(html: string, w: World, site: string) {
+  const title = escape(`${w.panel.title} · Ritish Saini`), line = escape(w.panel.line)
+  const url = `${site}/${w.id}`, image = `${site}/og/${w.id}.jpg`
+  const swaps: [RegExp, string][] = [
+    [/(<title>)[^<]*/, title],
+    [/(<meta name="description" content=")[^"]*/, line],
+    [/(<meta property="og:title" content=")[^"]*/, title],
+    [/(<meta property="og:description" content=")[^"]*/, line],
+    [/(<meta property="og:image" content=")[^"]*/, image],
+    [/(<meta property="og:url" content=")[^"]*/, url],
+    [/(<meta name="twitter:image" content=")[^"]*/, image],
+    [/(<link rel="canonical" href=")[^"]*/, url],
+  ]
+  for (const [re, value] of swaps) {
+    if (!re.test(html)) throw new Error(`index.html has no ${re.source}`)
+    html = html.replace(re, (_, head: string) => head + value)
+  }
+  return html
+}
