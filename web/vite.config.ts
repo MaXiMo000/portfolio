@@ -1,5 +1,7 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
-import { gaugeHTML, indexHTML, panelsHTML } from './src/markup.ts'
+import { contactHTML, gaugeHTML, indexHTML, panelsHTML, worldPage } from './src/markup.ts'
 import { WORLDS } from './src/worlds.ts'
 
 /**
@@ -10,14 +12,14 @@ const SITE = (process.env.SITE_URL || 'https://ritishsaini.tech').replace(/\/+$/
 
 /**
  * Writes the page's words into index.html (readable before any script runs, see markup.ts), the
- * public origin into its links, and robots.txt and sitemap.xml next to it.
+ * public origin into its links, a page per world at its own address, and robots.txt and sitemap.xml.
  */
 function page(): Plugin {
   return {
     name: 'page',
     transformIndexHtml(html) {
       let out = html.replace('<!--panels-->', panelsHTML(WORLDS)).replace('<!--gauge-->', gaugeHTML(WORLDS))
-        .replace('<!--index-->', indexHTML(WORLDS)).replaceAll('__SITE__', SITE)
+        .replace('<!--index-->', indexHTML(WORLDS)).replace('<!--contact-->', contactHTML(WORLDS)).replaceAll('__SITE__', SITE)
       // Visit counts, off unless UMAMI_WEBSITE_ID is set: the script and its beacon go through /u/
       // (proxied in netlify.toml), so the page only ever talks to its own origin.
       const umami = process.env.UMAMI_WEBSITE_ID
@@ -33,8 +35,18 @@ function page(): Plugin {
         type: 'asset',
         fileName: 'sitemap.xml',
         source: '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-          + `  <url><loc>${SITE}/</loc><changefreq>monthly</changefreq><priority>1.0</priority></url>\n</urlset>\n`,
+          + `  <url><loc>${SITE}/</loc><changefreq>monthly</changefreq><priority>1.0</priority></url>\n`
+          + WORLDS.slice(1).map((w) => `  <url><loc>${SITE}/${w.id}/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>\n`).join('')
+          + '</urlset>\n',
       })
+    },
+    // Every world but the first (the page itself) gets its own address, /petri, for sharing.
+    writeBundle({ dir = 'dist' }) {
+      const html = readFileSync(join(dir, 'index.html'), 'utf8')
+      for (const w of WORLDS.slice(1)) {
+        mkdirSync(join(dir, w.id), { recursive: true })
+        writeFileSync(join(dir, w.id, 'index.html'), worldPage(html, w, SITE))
+      }
     },
   }
 }

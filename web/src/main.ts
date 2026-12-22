@@ -36,8 +36,11 @@ const debug = new URLSearchParams(location.search).has('debug')
 const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
 const lite = net?.saveData === true || /2g|3g/.test(net?.effectiveType ?? '')
 setDetail(!lite)
-/** The world a link names (#petri), or the first. */
-const linked = () => Math.max(0, WORLDS.findIndex((w) => location.hash === `#${w.id}`))
+/** The world a link names (/petri, or #petri from older links), or the first. */
+const linked = () => {
+  const id = location.hash.slice(1) || location.pathname.replace(/^\/+|\/+$/g, '')
+  return Math.max(0, WORLDS.findIndex((w) => w.id === id))
+}
 const start = linked()
 
 let theme: Theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'
@@ -218,14 +221,14 @@ function tick(now: number) {
   if (busy) requestAnimationFrame(tick)
 }
 
-/** The address names the world resting on screen (none for the first), so it can be shared or bookmarked. */
+/** The address names the world resting on screen (/petri/; none for the first), so it can be shared or bookmarked. */
 function linkTo(pos: number) {
   const k = Math.round(pos - REST)
   if (warp || Math.abs(pos - REST - k) > 0.02) return
   const i = wrap(k, WORLDS.length)
   if (i === linkedWorld) return
   linkedWorld = i
-  history.replaceState(null, '', i ? `#${WORLDS[i].id}` : location.pathname + location.search)
+  history.replaceState(null, '', `/${i ? `${WORLDS[i].id}/` : ''}${location.search}`) // the host serves a world's page at /petri/
 }
 
 let built = false, rebuildTimer = 0

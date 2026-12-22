@@ -84,7 +84,17 @@ ok('email link present', html.includes('mailto:'))
 ok('CV is linked and shipped', html.includes('ritish-saini-cv.pdf') && existsSync(join(DIST, 'ritish-saini-cv.pdf')))
 ok('link preview image shipped', existsSync(join(DIST, 'og.jpg')))
 ok('robots.txt and sitemap.xml written', existsSync(join(DIST, 'robots.txt')) && existsSync(join(DIST, 'sitemap.xml')))
-ok('no unreplaced placeholders', !html.includes('__SITE__') && !html.includes('<!--panels-->') && !html.includes('<!--gauge-->') && !html.includes('<!--index-->'))
+ok('no unreplaced placeholders', !html.includes('__SITE__') && !['panels', 'gauge', 'index', 'contact'].some((p) => html.includes(`<!--${p}-->`)))
+ok('contact card lists the email and CV', /id="contact-card"[\s\S]*?mailto:[\s\S]*?ritish-saini-cv\.pdf[\s\S]*?<\/div>/.test(html))
+
+// Every world but the first has its own page, so a shared link previews that world.
+for (const f of scenes.map((f) => f.replace(/\.json$/, '')).filter((id) => id !== 'desk')) {
+  const page = join(DIST, f, 'index.html')
+  if (!existsSync(page)) { ok(`${f}: has its own page`, false); continue }
+  const w = readFileSync(page, 'utf8')
+  ok(`${f}: page has its own address`, w.includes(`/${f}/" />`) && w.includes(`og:url" content="`) && !w.includes('og:url" content="https://ritishsaini.tech/"'))
+  ok(`${f}: preview image shipped`, w.includes(`/og/${f}.jpg`) && existsSync(join(DIST, 'og', `${f}.jpg`)))
+}
 ok('one index entry per world', (html.match(/class="entry"/g) || []).length === scenes.length)
 ok('one gauge ring per world', (html.match(/class="ring"/g) || []).length === scenes.length)
 

@@ -60,7 +60,9 @@ draws the camera a little way in, and a click goes through it; passing through a
 frame with light. The index in the
 corner lists every world; going to a far one warps there: the lens shuts with a rush and opens on
 the world once it is painted, so the worlds in between never flash past. Every world has its own
-address (`/#petri`), kept up to date as you dive, to share or bookmark. Day and night spread from the
+address (`/petri/`), kept up to date as you dive, to share or bookmark; each is a real page with that
+world's title, description and preview image, so a shared link shows the world it names. A contact
+card (email, LinkedIn, GitHub, CV) opens from the corner in every world, with or without JavaScript. Day and night spread from the
 toggle as a widening circle. An optional soundscape, generated in the browser with no audio files,
 gives each world a chord that crossfades into the next on a dive, with wind that rises with the
 dive's speed; passing through a portal rings the arriving world's chord, and a theme switch chimes.
@@ -90,7 +92,7 @@ web/
   src/
     main.ts           wires canvas, scroll, panels, cursor, theme, warps and world links; runs the frame loop
     worlds.ts         the chain of worlds, their motes and each panel's words
-    markup.ts         panels, case studies, gauge and index as HTML
+    markup.ts         panels, case studies, gauge, index, contact card and each world's own page as HTML
     panels.ts         scrubbed panel reveals, the gauge, the zoom readout, and where each portal should sit
     camera.ts         geometry of the endless zoom: portals, dives, handoffs, lens shifts
     engine.ts         the WebGL2 compositor
@@ -111,6 +113,7 @@ web/
   public/
     worlds/           the rendered plates and screen loops, by world
     case/             each case study's screens (WebP, or animated SVG terminal demos), by world
+    og/               each world's link preview (1200x630), rendered from the world at rest
     fonts/            self-hosted woff2
   tests/              geometry, scroll and living-layer tests (node --test)
 ```
