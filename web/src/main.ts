@@ -221,14 +221,14 @@ function tick(now: number) {
   if (busy) requestAnimationFrame(tick)
 }
 
-/** The address names the world resting on screen (/petri; none for the first), so it can be shared or bookmarked. */
+/** The address names the world resting on screen (/petri/; none for the first), so it can be shared or bookmarked. */
 function linkTo(pos: number) {
   const k = Math.round(pos - REST)
   if (warp || Math.abs(pos - REST - k) > 0.02) return
   const i = wrap(k, WORLDS.length)
   if (i === linkedWorld) return
   linkedWorld = i
-  history.replaceState(null, '', `/${i ? WORLDS[i].id : ''}${location.search}`)
+  history.replaceState(null, '', `/${i ? `${WORLDS[i].id}/` : ''}${location.search}`) // the host serves a world's page at /petri/
 }
 
 let built = false, rebuildTimer = 0

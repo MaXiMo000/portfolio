@@ -12,8 +12,8 @@ test("a world's page carries its own title, address and preview image", () => {
   const petri = WORLDS.find((w) => w.id === 'petri')!
   const page = worldPage(HEAD, petri, 'https://example.test')
   assert.match(page, /<title>petri · Ritish Saini<\/title>/)
-  assert.match(page, /og:url" content="https:\/\/example\.test\/petri"/)
-  assert.match(page, /canonical" href="https:\/\/example\.test\/petri"/)
+  assert.match(page, /og:url" content="https:\/\/example\.test\/petri\/"/)
+  assert.match(page, /canonical" href="https:\/\/example\.test\/petri\/"/)
   assert.equal(page.match(/og\/petri\.jpg/g)?.length, 2) // og:image and twitter:image
   assert.ok(!page.includes('content="d"'), 'both descriptions are the world\'s own')
 })

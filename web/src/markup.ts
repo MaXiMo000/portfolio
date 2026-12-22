@@ -102,12 +102,12 @@ export function contactHTML(worlds: World[]) {
 }
 
 /**
- * A world's own page (/petri): the same page with that world's title, description, address and
+ * A world's own page (/petri/, where the host serves it): the same page with that world's title, description, address and
  * preview image, so a shared link shows that world. The page script opens on it (see main.ts).
  */
 export function worldPage(html: string, w: World, site: string) {
   const title = escape(`${w.panel.title} · Ritish Saini`), line = escape(w.panel.line)
-  const url = `${site}/${w.id}`, image = `${site}/og/${w.id}.jpg`
+  const url = `${site}/${w.id}/`, image = `${site}/og/${w.id}.jpg`
   const swaps: [RegExp, string][] = [
     [/(<title>)[^<]*/, title],
     [/(<meta name="description" content=")[^"]*/, line],

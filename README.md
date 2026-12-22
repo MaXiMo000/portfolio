@@ -60,7 +60,7 @@ draws the camera a little way in, and a click goes through it; passing through a
 frame with light. The index in the
 corner lists every world; going to a far one warps there: the lens shuts with a rush and opens on
 the world once it is painted, so the worlds in between never flash past. Every world has its own
-address (`/petri`), kept up to date as you dive, to share or bookmark; each is a real page with that
+address (`/petri/`), kept up to date as you dive, to share or bookmark; each is a real page with that
 world's title, description and preview image, so a shared link shows the world it names. A contact
 card (email, LinkedIn, GitHub, CV) opens from the corner in every world, with or without JavaScript. Day and night spread from the
 toggle as a widening circle. An optional soundscape, generated in the browser with no audio files,

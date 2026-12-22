@@ -92,7 +92,7 @@ for (const f of scenes.map((f) => f.replace(/\.json$/, '')).filter((id) => id !=
   const page = join(DIST, f, 'index.html')
   if (!existsSync(page)) { ok(`${f}: has its own page`, false); continue }
   const w = readFileSync(page, 'utf8')
-  ok(`${f}: page has its own address`, w.includes(`/${f}" />`) && w.includes(`og:url" content="`) && !w.includes('og:url" content="https://ritishsaini.tech/"'))
+  ok(`${f}: page has its own address`, w.includes(`/${f}/" />`) && w.includes(`og:url" content="`) && !w.includes('og:url" content="https://ritishsaini.tech/"'))
   ok(`${f}: preview image shipped`, w.includes(`/og/${f}.jpg`) && existsSync(join(DIST, 'og', `${f}.jpg`)))
 }
 ok('one index entry per world', (html.match(/class="entry"/g) || []).length === scenes.length)
