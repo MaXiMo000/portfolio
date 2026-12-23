@@ -1,0 +1,202 @@
+{
+ "portal": {
+  "layer": 1,
+  "z": 0.58,
+  "cx": 0.476433,
+  "cy": 0.512962,
+  "hw": 0.016497,
+  "hh": 0.040064,
+  "r": 0.016497,
+  "shape": "arch",
+  "detail": [
+   3.0,
+   1.3
+  ]
+ },
+ "layers": [
+  {
+   "name": "room",
+   "z": 0.05243,
+   "span": [
+    4.86,
+    2.36
+   ],
+   "depth": {
+    "src": "room.depth.webp",
+    "near": 0.052432,
+    "far": 1.346912
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "skirting",
+   "z": 0.5715,
+   "span": [
+    4.02,
+    2.01
+   ],
+   "depth": {
+    "src": "skirting.depth.webp",
+    "near": 0.571504,
+    "far": 0.589403
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/skirting.webp",
+      "rect": [
+       0.0,
+       0.36028,
+       1.0,
+       0.193937
+      ]
+     },
+     {
+      "src": "night/skirting.x3.webp",
+      "rect": [
+       0.426921,
+       0.39277,
+       0.098972,
+       0.160563
+      ]
+     },
+     {
+      "src": "night/skirting.x1.3.webp",
+      "rect": [
+       0.454986,
+       0.460886,
+       0.042877,
+       0.092265
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/skirting.webp",
+      "rect": [
+       0.0,
+       0.36028,
+       1.0,
+       0.193937
+      ]
+     },
+     {
+      "src": "day/skirting.x3.webp",
+      "rect": [
+       0.426921,
+       0.39277,
+       0.098972,
+       0.160563
+      ]
+     },
+     {
+      "src": "day/skirting.x1.3.webp",
+      "rect": [
+       0.454986,
+       0.460886,
+       0.042877,
+       0.092265
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "furniture",
+   "z": 0.11826,
+   "span": [
+    4.86,
+    2.36
+   ],
+   "depth": {
+    "src": "furniture.depth.webp",
+    "near": 0.118262,
+    "far": 0.580079
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/furniture.webp",
+      "rect": [
+       0.0,
+       0.0,
+       0.703906,
+       0.549156
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/furniture.webp",
+      "rect": [
+       0.0,
+       0.0,
+       0.703906,
+       0.549156
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loot",
+   "z": 0.10543,
+   "span": [
+    4.86,
+    2.36
+   ],
+   "depth": {
+    "src": "loot.depth.webp",
+    "near": 0.105426,
+    "far": 0.55122
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/loot.webp",
+      "rect": [
+       0.226973,
+       0.449851,
+       0.451053,
+       0.298246
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/loot.webp",
+      "rect": [
+       0.226973,
+       0.449851,
+       0.451053,
+       0.298246
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

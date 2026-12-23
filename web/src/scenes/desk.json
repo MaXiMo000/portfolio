@@ -16,16 +16,15 @@
  "layers": [
   {
    "name": "room",
-   "z": 1.57151,
+   "z": 1.56537,
    "span": [
     4.04432,
     2.02013
    ],
    "depth": {
-    "src": "room.depth.png",
-    "near": 1.571507,
-    "far": 5.065,
-    "inverse": true
+    "src": "room.depth.webp",
+    "near": 1.56537,
+    "far": 2.569405
    },
    "images": {
     "night": [
@@ -36,6 +35,42 @@
        0.0,
        1.0,
        1.0
+      ]
+     },
+     {
+      "src": "night/room.window.x3.webp",
+      "rect": [
+       0.194997,
+       0.068175,
+       0.364225,
+       0.772247
+      ]
+     },
+     {
+      "src": "night/room.poster.x3.webp",
+      "rect": [
+       0.40711,
+       0.28277,
+       0.175691,
+       0.240176
+      ]
+     },
+     {
+      "src": "night/room.window.x1.3.webp",
+      "rect": [
+       0.298215,
+       0.28685,
+       0.157869,
+       0.334677
+      ]
+     },
+     {
+      "src": "night/room.poster.x1.3.webp",
+      "rect": [
+       0.456927,
+       0.350764,
+       0.076134,
+       0.104088
       ]
      }
     ],
@@ -48,22 +83,57 @@
        1.0,
        1.0
       ]
+     },
+     {
+      "src": "day/room.window.x3.webp",
+      "rect": [
+       0.194997,
+       0.068175,
+       0.364225,
+       0.772247
+      ]
+     },
+     {
+      "src": "day/room.poster.x3.webp",
+      "rect": [
+       0.40711,
+       0.28277,
+       0.175691,
+       0.240176
+      ]
+     },
+     {
+      "src": "day/room.window.x1.3.webp",
+      "rect": [
+       0.298215,
+       0.28685,
+       0.157869,
+       0.334677
+      ]
+     },
+     {
+      "src": "day/room.poster.x1.3.webp",
+      "rect": [
+       0.456927,
+       0.350764,
+       0.076134,
+       0.104088
+      ]
      }
     ]
    }
   },
   {
    "name": "desk",
-   "z": 1.52141,
+   "z": 1.52139,
    "span": [
     4.05658,
     2.02524
    ],
    "depth": {
-    "src": "desk.depth.png",
-    "near": 1.521413,
-    "far": 2.131398,
-    "inverse": true
+    "src": "desk.depth.webp",
+    "near": 1.521393,
+    "far": 2.20173
    },
    "images": {
     "night": [
@@ -92,16 +162,15 @@
   },
   {
    "name": "props",
-   "z": 1.51752,
+   "z": 1.50798,
    "span": [
     4.0577,
     2.02571
    ],
    "depth": {
-    "src": "props.depth.png",
-    "near": 1.517518,
-    "far": 2.074504,
-    "inverse": true
+    "src": "props.depth.webp",
+    "near": 1.507978,
+    "far": 2.225499
    },
    "images": {
     "night": [
@@ -136,10 +205,9 @@
     2.01
    ],
    "depth": {
-    "src": "tv.depth.png",
+    "src": "tv.depth.webp",
     "near": 1.657556,
-    "far": 1.754072,
-    "inverse": true
+    "far": 1.944797
    },
    "images": {
     "night": [
@@ -201,6 +269,38 @@
      }
     ]
    }
+  }
+ ],
+ "doors": [
+  {
+   "name": "poster",
+   "layer": 0,
+   "z": 2.378,
+   "cx": 0.495001,
+   "cy": 0.402772,
+   "hw": 0.029282,
+   "hh": 0.040035,
+   "r": 0.0,
+   "shape": "rect",
+   "detail": [
+    3.0,
+    1.3
+   ]
+  },
+  {
+   "name": "window",
+   "layer": 0,
+   "z": 2.47,
+   "cx": 0.377175,
+   "cy": 0.454114,
+   "hw": 0.060707,
+   "hh": 0.128717,
+   "r": 0.0,
+   "shape": "rect",
+   "detail": [
+    3.0,
+    1.3
+   ]
   }
  ]
 }

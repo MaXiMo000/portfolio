@@ -30,9 +30,10 @@ body {
   color: var(--ink);
   font-family: var(--disp);
   -webkit-font-smoothing: antialiased;
-  touch-action: pinch-zoom; /* vertical swipes drive the dive; pinch-zoom stays available */
+  touch-action: pinch-zoom; /* swipes dive and look around, and a pinch over the scene zooms the worlds (input.ts); anywhere else it zooms the page */
 }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.title:focus { outline: none; } /* where the keyboard goes on from in a new world (panels.ts), not a control */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -44,7 +45,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   --x: 0;
   position: fixed;
   left: clamp(24px, 5.5vw, 96px);
-  bottom: clamp(30px, 10vh, 116px);
+  bottom: clamp(30px, min(10vh, 35vh - 180px), 116px); /* lower on a short screen, so that the longest panel stays clear of the name at the top */
   width: min(33rem, calc(100vw - 48px));
   visibility: hidden;
   isolation: isolate;
@@ -85,7 +86,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   transform: translate3d(0, calc((1 - var(--a)) * 36px), 0);
   pointer-events: none;
 }
-.kicker, .title .c, .line, .proof li, .links { --k: clamp(0, calc((var(--a) - var(--d, 0)) / 0.4), 1); }
+.kicker, .title .c, .line, .proof li, .links, .doors { --k: clamp(0, calc((var(--a) - var(--d, 0)) / 0.4), 1); }
 .panel > * { opacity: calc(1 - var(--x)); filter: blur(calc(var(--x) * 6px)); }
 
 .kicker {
@@ -172,6 +173,32 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 .links .more:hover::before, .links .more:focus-visible::before { filter: brightness(1.15); }
 .panel .story { display: none; } /* shown in the case-study dialog; inline only on the plain page */
 .links .arrow { width: 12px; height: 12px; transition: transform 0.35s var(--out); }
+
+/* A world's doors: the worlds inside it, as quiet chips under its links (main.ts dives through them). */
+.doors {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  opacity: calc(var(--k) * (1 - var(--x)));
+  transform: translate3d(0, calc((1 - var(--k)) * 14px), 0);
+}
+.doors .label { margin-right: 4px; font: 500 10.5px/1 var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-2); }
+.door {
+  padding: 8px 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.3s, background-color 0.3s;
+}
+.door.back { border-style: solid; border-color: var(--line); }
+.door:hover, .door:focus-visible, .door.on { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .links a:hover .arrow, .links a:focus-visible .arrow { transform: translate(2px, -2px); }
 
 /* ---- A case study (markup.ts storyHTML / caseHTML) ---- */
@@ -433,28 +460,29 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   cursor: pointer;
   transition: border-color 0.3s;
 }
-.entries { list-style: none; border-top: 1px solid var(--line); }
+.entries { --num: 43px; list-style: none; border-top: 1px solid var(--line); }
+.entries li { display: flex; align-items: center; gap: 2vw; border-bottom: 1px solid var(--line); }
 .entry {
   position: relative;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 3.2em 1fr auto;
+  grid-template-columns: var(--num) 1fr auto;
   align-items: baseline;
   gap: 2vw;
   padding: clamp(8px, 1.3vh, 14px) 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
   background: none;
   color: inherit;
   text-align: left;
   cursor: pointer;
   transition: opacity 0.3s, color 0.3s;
 }
-#index[open] .entry { animation: entry 0.7s var(--out) calc(var(--i) * 35ms) both; }
+#index[open] .entry, #index[open] .insides { animation: entry 0.7s var(--out) calc(var(--i) * 35ms) both; }
 @keyframes entry { from { opacity: 0; transform: translate3d(0, 28px, 0); } }
 .entry .num { font: 500 12px/1 var(--mono); letter-spacing: 0.2em; color: var(--ink-2); }
 .entry .name {
-  font: 760 clamp(24px, 3.4vw, 50px) / 1.05 var(--disp);
+  font: 760 clamp(24px, min(3.4vw, 4.6vh), 50px) / 1.05 var(--disp); /* all ten rows fit on a laptop's screen */
   font-stretch: 112%;
   letter-spacing: -0.02em;
   transition: transform 0.45s var(--out);
@@ -477,6 +505,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 .entry:hover .name, .entry:focus-visible .name { transform: translate3d(0.3em, 0, 0); }
 .entries:has(.entry:hover) .entry:not(:hover) { opacity: 0.4; }
 .entry[aria-current] .num { color: var(--accent); }
+/* pocket worlds, as chips on their host's row */
+.insides { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.inside {
+  padding: 7px 11px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: border-color 0.3s, background-color 0.3s;
+}
+.inside:hover, .inside:focus-visible, .inside[aria-current] { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .entry[aria-current] .num::after { content: ' ●'; }
 
 #hint {
@@ -614,6 +656,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   #gauge::after { transform-origin: 0 50%; transform: scaleX(var(--along, 0)); }
   .ring { width: 28px; height: 28px; } /* ten fit beside the theme button on the narrowest phones */
   .ring-label, #brand, #zoom, #hint, #menu span, #contact span, .entry .where { display: none; }
+  .entries li { flex-wrap: wrap; row-gap: 0; } /* the pocket worlds go on a line of their own, under the name */
+  .insides { flex: 1 0 100%; justify-content: flex-start; padding: 0 0 10px calc(var(--num) + 2vw); margin-top: -2px; }
   #controls { flex-direction: column; }
   #menu, #contact { padding: 0; }
   #contact-card { top: max(16px, env(safe-area-inset-top)); right: calc(max(16px, env(safe-area-inset-right)) + 54px); } /* beside the column of buttons */
@@ -626,6 +670,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   .proof { margin-top: 10px; gap: 6px; font-size: 12.5px; }
   .links { margin-top: 12px; }
   .links a { padding: 9px 12px; }
+  .doors { margin-top: 10px; }
 }
 
 /* Landscape screens up to laptop size: a narrower panel leaves the right side to the portal. */
@@ -643,6 +688,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   .proof { margin-top: 8px; gap: 4px; font-size: 12px; line-height: 1.4; }
   .links { margin-top: 10px; }
   .links a { padding: 8px 11px; font-size: 11px; }
+  .doors { margin-top: 8px; }
   #controls { top: 10px; }
   #controls button { min-width: 40px; height: 40px; }
   #menu, #contact { padding: 0; }
@@ -661,8 +707,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 .flat .story-stats dl { grid-template-columns: 1fr; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ring::before, .ring-label, #hint, #intro, #controls button, .links a, .links a::before, .links .arrow, .entry, .entry::after, .entry .name { transition: none; }
-  #index[open] .entry, #sound[aria-pressed='true'] path, #case[open] .case > * { animation: none; }
+  .ring::before, .ring-label, #hint, #intro, #controls button, .links a, .links a::before, .links .arrow, .entry, .entry::after, .entry .name, .door, .inside { transition: none; }
+  #index[open] .entry, #index[open] .insides, #sound[aria-pressed='true'] path, #case[open] .case > * { animation: none; }
   #hint::after, #intro .name span { animation: none; }
   #theme[aria-busy='true'] svg { animation: none; opacity: 0.5; }
 }

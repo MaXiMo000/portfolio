@@ -40,7 +40,7 @@ test('every world has a four-note chord', () => {
 test('every project world has a case study that fits its layout', () => {
   for (const w of WORLDS) {
     const st = w.panel.story
-    if (w.id === 'desk' || w.id === 'home') continue // the opening and the experience panel have none
+    if (w.id === 'desk' || w.id === 'home' || w.pocket) continue // the opening, the experience panel and the pocket worlds have none
     assert.ok(st, `${w.id} has no case study`)
     assert.equal(st.how.length, 3, `${w.id}: three steps`)
     assert.equal(st.stats.length, 3, `${w.id}: three numbers`)

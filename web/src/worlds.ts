@@ -1,8 +1,10 @@
-// The chain of worlds: each one's rendered plates (from its manifest), where its portal opens, and
-// what its panel says. The last world's portal leads back to the first.
+// The worlds: each one's rendered plates (from its manifest), its openings into other worlds, and
+// what its panel says. The main worlds form a ring, each one's portal leading into the next and the
+// last back to the first; doors (other openings, named in the manifest) lead off the ring, into
+// pocket worlds or across to other worlds, and every pocket's own portal leads on somewhere.
 import type { Rect, Span } from './camera.ts'
 import type { Motes } from './motes.ts'
-import { scene, type Manifest } from './plates.ts'
+import { scene, type Door, type Manifest } from './plates.ts'
 import deskScene from './scenes/desk.json' with { type: 'json' }
 import snazzlebopScene from './scenes/snazzlebop.json' with { type: 'json' }
 import sonarSleepScene from './scenes/sonar-sleep.json' with { type: 'json' }
@@ -13,6 +15,14 @@ import firedrillScene from './scenes/firedrill.json' with { type: 'json' }
 import aninestScene from './scenes/aninest.json' with { type: 'json' }
 import workshopScene from './scenes/workshop.json' with { type: 'json' }
 import homeScene from './scenes/home.json' with { type: 'json' }
+import tinyHeistScene from './scenes/tiny-heist.json' with { type: 'json' }
+import quiznestScene from './scenes/quiznest.json' with { type: 'json' }
+import tossScene from './scenes/toss.json' with { type: 'json' }
+import strataScene from './scenes/strata.json' with { type: 'json' }
+import tidewatchScene from './scenes/tidewatch.json' with { type: 'json' }
+import satchelScene from './scenes/satchel.json' with { type: 'json' }
+import slideloreScene from './scenes/slidelore.json' with { type: 'json' }
+import afterglowScene from './scenes/afterglow.json' with { type: 'json' }
 
 export type Theme = 'day' | 'night'
 /** Paints the `r` part of a plate (in its uv) at `w` by `h` texels, ready to upload. */
@@ -20,14 +30,15 @@ export type Painter = (r: Rect, w: number, h: number, theme: Theme) => Promise<I
 
 /**
  * One plate of a world, listed far to near in drawing order. `z` is its nearest depth; a depth map,
- * stored between `near` and `far`, gives its shape, otherwise it is flat at `z`.
+ * from `near` to `far` (see shader.ts), gives its shape, otherwise it is flat at `z`.
  */
 export interface Layer {
   z: number
   span: Span
   paint: Painter
-  depth?: { url: string; near: number; far: number; inverse?: boolean } // inverse: the map stores 1 / depth
-  images?: (theme: Theme) => string[] // what paint() draws, decoded while it paints
+  depth?: { url: string; near: number; far: number }
+  images?: (theme: Theme, crops: string) => string[] // what paint() draws, decoded while it paints: the whole plate, and the close-up crops around the opening named `crops` ('' for none)
+  drawn?: Rect // the part of the plate that holds pixels at all (its images are cropped to what they draw)
   density?: (r: Rect, theme: Theme) => number // the sharpest its images are over r, in texels per plate height
   clips?: Clip[]
 }
@@ -40,9 +51,10 @@ export interface Clip { rect: Rect; src: Partial<Record<Theme, string>> }
 
 /**
  * The opening into the next world: a hole in plate `layer`, on a plane at depth `z`, in that plate's
- * uv (0..1 across, 0..1 down). `detail` lists its sharper crops, coarsest first, in opening sizes.
+ * uv (0..1 across, 0..1 down). `r` rounds a rect's corners, and an arch's top ones only. `detail`
+ * lists its sharper crops, coarsest first, in opening sizes.
  */
-export interface Portal { layer: number; z: number; cx: number; cy: number; hw: number; hh: number; r: number; shape: 'rect' | 'ellipse'; detail?: number[] }
+export interface Portal { layer: number; z: number; cx: number; cy: number; hw: number; hh: number; r: number; shape: 'rect' | 'arch' | 'ellipse'; detail?: number[] }
 
 /** A screen from a project's own repository, served from public/case/<world id>/; `still` stands in for an animation under reduced motion. */
 export interface Shot { src: string; alt: string; w: number; h: number; still?: string }
@@ -59,20 +71,35 @@ export interface Story {
 
 interface Panel { title: string; line: string; proof: string[]; links: { label: string; href: string }[]; story?: Story }
 
-/** A world: its accent colour, where it is (a few words), its plates and portal, its motes and its panel. */
-export interface World { id: string; color: string; place: string; layers: Layer[]; portal: Portal; motes: Motes; panel: Panel }
+/** An opening of a world into another: its portal (exit 0, the dive's way on) or one of its doors. */
+interface Exit { name: string; to: number; portal: Portal }
 
-export const WORLDS: World[] = [
+/** A world as written below: its accent colour, where it is (a few words), its plates and openings, its motes and its panel. */
+interface Entry {
+  id: string; color: string; place: string; layers: Layer[]; portal: Portal; doors: Door[]; motes: Motes; panel: Panel
+  to?: string // where its portal leads: the next main world unless it says
+  opens?: Record<string, string> // where each of its doors leads, by door name
+  host?: string // for a pocket world: the main world whose door leads into it
+}
+
+/**
+ * A world, linked: its exits (the portal first) and its way in, the world and exit you come out of
+ * when zooming back out of it: the main world before it, or for a pocket world its host's door.
+ */
+export interface World extends Entry { exits: Exit[]; parent: [number, number]; pocket: boolean }
+
+const ENTRIES: Entry[] = [
   {
     id: 'desk',
     color: '#d9932f',
     place: 'At the desk',
     ...scene('desk', deskScene as Manifest),
+    opens: { poster: 'tiny-heist', window: 'home' },
     motes: { kind: 'drift', count: 150, size: 0.0032, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#fff4dc90', '#ffe6b880'], night: ['#ffc878b0', '#ffe2b090', '#ff9f5a90'] } },
     panel: {
       title: 'Ritish Saini',
       line: 'I build systems that refuse to guess. Backend and AI engineer: Python, FastAPI, LLM systems.',
-      proof: ['Scroll, swipe or press the arrow keys to dive into the work.'],
+      proof: ['Scroll, swipe or use the arrow keys: forward dives into the work, sideways looks around. Anything that lights up is a door, too.'],
       links: [
         { label: 'GitHub', href: 'https://github.com/MaXiMo000' },
         { label: 'LinkedIn', href: 'https://www.linkedin.com/in/ritish-saini-2540a5253' },
@@ -85,6 +112,7 @@ export const WORLDS: World[] = [
     color: '#ff6b2c',
     place: 'On the game show stage',
     ...scene('snazzlebop', snazzlebopScene as Manifest),
+    opens: { screen: 'quiznest', wheel: 'toss' },
     motes: { kind: 'fall', count: 170, size: 0.0036, speed: 0.05, twinkle: 0.7, light: 0.9, colors: { day: ['#ffd166d0', '#ff6b2cc0', '#ff4fa3c0'], night: ['#ffd166e0', '#ff6b2cd0', '#7cf0ffd0'] } },
     panel: {
       title: 'Snazzlebop',
@@ -120,6 +148,7 @@ export const WORLDS: World[] = [
     color: '#6ff0c8',
     place: 'In a bedroom at night',
     ...scene('sonar-sleep', sonarSleepScene as Manifest),
+    opens: { painting: 'strata' },
     motes: { kind: 'drift', count: 110, size: 0.003, speed: 0, twinkle: 0.2, light: 0.9, colors: { day: ['#eef8ff70', '#ffffff60'], night: ['#7fe8ff90', '#b8f3ff70'] } },
     panel: {
       title: 'sonar-sleep',
@@ -136,7 +165,7 @@ export const WORLDS: World[] = [
         problem: 'A contact-free breathing monitor for general wellness: the phone’s own speaker sends inaudible sonar and measures chest movement overnight, with no wearable, no camera and no app store. It is not a medical device.',
         how: [
           'An AudioWorklet plays 18–22 kHz chirps; each microphone frame is mixed with the chirp and Fourier-transformed into range bins about 4.3 cm wide.',
-          'The tracker picks the range bin with the strongest breathing motion, fits a circle to its phase trajectory and turns phase into millimetres of chest movement.',
+          'The tracker picks the range bin with the strongest breathing motion, fits a circle to its phase trajectory and turns phase into millimeters of chest movement.',
           'Frames are cut where the direct speaker-to-mic sound arrives, so dropped audio and clock drift never reach the tracker. Raw audio never leaves the device.',
         ],
         stats: [
@@ -154,6 +183,7 @@ export const WORLDS: World[] = [
     color: '#7fc8a9',
     place: 'Inside a living rock pool',
     ...scene('petri', petriScene as Manifest),
+    opens: { bubble: 'tidewatch' },
     motes: { kind: 'bubble', count: 120, size: 0.006, speed: 0.07, twinkle: 0, light: 0.7, colors: { day: ['#e6fbff80', '#c9f1ff70'], night: ['#9ff6e090', '#7cc8ff80'] } },
     panel: {
       title: 'petri',
@@ -188,6 +218,7 @@ export const WORLDS: World[] = [
     color: '#e8913a',
     place: 'On a lab bench',
     ...scene('labledger', labledgerScene as Manifest),
+    opens: { window: 'satchel' },
     motes: { kind: 'drift', count: 120, size: 0.003, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#ffffff80', '#fff1d970'], night: ['#ffd9a890', '#ffffff70'] } },
     panel: {
       title: 'LabLedger',
@@ -222,6 +253,7 @@ export const WORLDS: World[] = [
     color: '#8b7bff',
     place: 'In the database vault',
     ...scene('arcanum', arcanumScene as Manifest),
+    opens: { card: 'satchel' },
     motes: { kind: 'rise', count: 150, size: 0.0034, speed: 0.05, twinkle: 0.6, light: 1, colors: { day: ['#c9c0ffb0', '#ffffffa0'], night: ['#a99bffe0', '#d6ceffc0', '#7f6bffd0'] } },
     panel: {
       title: 'arcanum',
@@ -255,6 +287,7 @@ export const WORLDS: World[] = [
     color: '#86e9de',
     place: 'At the restore drill',
     ...scene('firedrill', firedrillScene as Manifest),
+    opens: { fusebox: 'tidewatch' },
     motes: { kind: 'drift', count: 120, size: 0.003, speed: 0, twinkle: 0.3, light: 0.9, colors: { day: ['#ffffff80', '#dffaf690'], night: ['#86e9dea0', '#e6fffb80'] } },
     panel: {
       title: 'firedrill',
@@ -288,6 +321,7 @@ export const WORLDS: World[] = [
     color: '#ff2d78',
     place: 'In the night market',
     ...scene('aninest', aninestScene as Manifest),
+    opens: { lantern: 'quiznest' },
     motes: { kind: 'glow', count: 140, size: 0.0035, speed: 0, twinkle: 0.5, light: 1, colors: { day: ['#fff1c990', '#ffd27a80'], night: ['#ff9d4de0', '#ffcf7ad0', '#ff4f8bd0'] } },
     panel: {
       title: 'AniNest',
@@ -322,6 +356,7 @@ export const WORLDS: World[] = [
     color: '#3fb950',
     place: 'In the workshop',
     ...scene('workshop', workshopScene as Manifest),
+    opens: { board: 'slidelore' },
     motes: { kind: 'drift', count: 140, size: 0.0032, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#fff4dc90', '#ffffff70'], night: ['#ffd59ab0', '#fff0d090'] } },
     panel: {
       title: 'The proof tools',
@@ -372,6 +407,7 @@ export const WORLDS: World[] = [
     color: '#f0b45a',
     place: 'Home',
     ...scene('home', homeScene as Manifest),
+    opens: { attic: 'afterglow' },
     motes: { kind: 'glow', count: 130, size: 0.0034, speed: 0, twinkle: 0.8, light: 1, colors: { day: ['#ffffff70', '#fff7c260'], night: ['#d9ff7ae0', '#fff27ad0'] } },
     panel: {
       title: 'Experience',
@@ -389,4 +425,205 @@ export const WORLDS: World[] = [
       ],
     },
   },
+  // The pocket worlds: smaller projects, each inside an item of a main world (its host's door in `opens`).
+  {
+    id: 'tiny-heist',
+    color: '#c77dff',
+    place: 'In the giant’s bedroom',
+    host: 'desk',
+    to: 'snazzlebop',
+    ...scene('tiny-heist', tinyHeistScene as Manifest),
+    motes: { kind: 'drift', count: 110, size: 0.003, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#fff4dc90', '#ffffff60'], night: ['#d9b3ffa0', '#ffffff60'] } },
+    panel: {
+      title: 'Tiny Heist',
+      line: 'A co-op stealth heist for Roblox: tiny thieves carry a sleeping giant’s treasures back to their mouse hole without waking her.',
+      proof: [
+        '21 treasures, from a cookie crumb to Grandma’s false teeth, each in four looks. A test builds every one and checks it stands upright.',
+        'Crews of up to 8. A loud crew gets no rest: Grandma hunts where the noise was, so no two nights go the same way.',
+      ],
+      links: [],
+    },
+  },
+  {
+    id: 'quiznest',
+    color: '#5b8cff',
+    place: 'At the quiz tournament',
+    host: 'snazzlebop',
+    to: 'aninest',
+    ...scene('quiznest', quiznestScene as Manifest),
+    motes: { kind: 'glow', count: 110, size: 0.0032, speed: 0, twinkle: 0.5, light: 1, colors: { day: ['#ffffff80', '#cfe0ff80'], night: ['#8fb0ffc0', '#ffd27ac0'] } },
+    panel: {
+      title: 'QuizNest',
+      line: 'An AI quiz app: it writes the questions, grades written answers and runs live quiz battles between players.',
+      proof: [
+        'Scores are graded on the server against each quiz’s stored answers, never the ones a player sends.',
+        '201 backend and 55 frontend tests run on every push, and the build fails if one breaks or a suite stops loading.',
+      ],
+      links: [
+        { label: 'Try it', href: 'https://quiz-app-cp2h.onrender.com' },
+        { label: 'Code', href: 'https://github.com/MaXiMo000/Quiz-App' },
+      ],
+    },
+  },
+  {
+    id: 'toss',
+    color: '#ff7a59',
+    place: 'Between your devices',
+    host: 'snazzlebop',
+    to: 'slidelore',
+    ...scene('toss', tossScene as Manifest),
+    motes: { kind: 'drift', count: 100, size: 0.003, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#ffffff80', '#fff1d970'], night: ['#ffc9a8a0', '#ffffff60'] } },
+    panel: {
+      title: 'Toss',
+      line: 'Flick photos and files between your own phone, tablet and computer: aim at a device and they land on its screen.',
+      proof: [
+        'Everything is sealed on your device with AES-256-GCM. The key never reaches the server, which only passes encrypted bytes along.',
+        'Files up to 4 GB arrive byte for byte, never re-compressed, and lost pieces are sent again until the file is whole.',
+      ],
+      links: [{ label: 'Code', href: 'https://github.com/MaXiMo000/toss' }],
+    },
+  },
+  {
+    id: 'strata',
+    color: '#c9974a',
+    place: 'Over the map table',
+    host: 'sonar-sleep',
+    to: 'afterglow',
+    ...scene('strata', strataScene as Manifest),
+    motes: { kind: 'drift', count: 140, size: 0.0032, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#fff4dc90', '#ffffff70'], night: ['#ffd59ab0', '#fff0d090'] } },
+    panel: {
+      title: 'strata',
+      line: 'A time-travel map of New York: type an address and slide back through two centuries of maps laid over today’s city.',
+      proof: [
+        '3,510 historical maps from 123 different years, 1609 to 2000, each with its source, its license and how far off it is in meters.',
+        'Ten random Manhattan addresses each show 35 to 67 years of maps.',
+      ],
+      links: [{ label: 'Code', href: 'https://github.com/MaXiMo000/strata' }],
+    },
+  },
+  {
+    id: 'tidewatch',
+    color: '#4fb7c9',
+    place: 'Out at sea',
+    host: 'petri',
+    to: 'petri',
+    ...scene('tidewatch', tidewatchScene as Manifest),
+    motes: { kind: 'drift', count: 130, size: 0.003, speed: 0, twinkle: 0.4, light: 0.9, colors: { day: ['#ffffff90', '#dff4fa80'], night: ['#bfeaf5a0', '#ffffff70'] } },
+    panel: {
+      title: 'Tidewatch',
+      line: 'Your infrastructure as a living sea: services are islands, requests are ships of light, and latency rolls in as fog and storms.',
+      proof: [
+        'With 41 services on screen, the simplest view now takes 9 draw calls a frame instead of 121.',
+        'Under load in CI, 20 connections knock at once: 5 get in, the rest are turned away, and memory stays flat.',
+      ],
+      links: [{ label: 'Code', href: 'https://github.com/MaXiMo000/tidewatch' }],
+    },
+  },
+  {
+    id: 'satchel',
+    color: '#b5793f',
+    place: 'On the window seat',
+    host: 'arcanum',
+    to: 'strata',
+    ...scene('satchel', satchelScene as Manifest),
+    motes: { kind: 'drift', count: 100, size: 0.003, speed: 0, twinkle: 0, light: 0.85, colors: { day: ['#fff4dc80', '#ffffff60'], night: ['#ffd9a890', '#ffffff50'] } },
+    panel: {
+      title: 'satchel',
+      line: 'A small local archive of what you read: it saves a page’s text once, into one file you can search with no network and no account.',
+      proof: [
+        'Checked against twelve real pages, from Paul Graham and Wikipedia to arXiv: all twelve save.',
+        'Essays keep their paragraphs. One that used to come back as a single 66,000-character line now keeps all 234.',
+      ],
+      links: [
+        { label: 'PyPI', href: 'https://pypi.org/project/satchel-reader/' },
+        { label: 'Code', href: 'https://github.com/MaXiMo000/satchel' },
+      ],
+    },
+  },
+  {
+    id: 'slidelore',
+    color: '#ffb020',
+    place: 'In the lecture hall',
+    host: 'workshop',
+    to: 'desk',
+    ...scene('slidelore', slideloreScene as Manifest),
+    motes: { kind: 'drift', count: 170, size: 0.0032, speed: 0, twinkle: 0, light: 0.9, colors: { day: ['#ffffff80', '#fff4dc80'], night: ['#ffe2b0a0', '#ffffff70'] } },
+    panel: {
+      title: 'Slidelore',
+      line: '100 slide layouts in 64 looks, free for people and AI assistants: type your words, pick a look, download a deck you can still edit.',
+      proof: [
+        'Every test run sets real text in all 19,200 combinations of layout, look and sample, and fails on any overflow, overlap or weak contrast.',
+        'A deck doctor scores any PowerPoint file in the browser, without uploading it.',
+      ],
+      links: [
+        { label: 'Open it', href: 'https://maximo000.github.io/slidelore' },
+        { label: 'Code', href: 'https://github.com/MaXiMo000/slidelore' },
+      ],
+    },
+  },
+  {
+    id: 'afterglow',
+    color: '#ff8a5b',
+    place: 'In the city of code',
+    host: 'home',
+    to: 'tidewatch',
+    ...scene('afterglow', afterglowScene as Manifest),
+    motes: { kind: 'rise', count: 140, size: 0.0032, speed: 0.03, twinkle: 0.6, light: 1, colors: { day: ['#ffffff60', '#ffe9d080'], night: ['#ffb27ac0', '#ffe3b0a0', '#ff6b4ac0'] } },
+    panel: {
+      title: 'Afterglow',
+      line: 'Paste a public GitHub repository and its whole history grows into a night city you can scroll through and fly over.',
+      proof: [
+        'Repositories are treated as hostile: a path like ../../etc/passwd or a terminal escape code comes out as plain text, never as a file path.',
+        'Every pull request checks the city’s draw calls per frame against a budget: at most 60 on the simple tier.',
+      ],
+      links: [{ label: 'Code', href: 'https://github.com/MaXiMo000/afterglow' }],
+    },
+  },
 ]
+
+/** Resolves every world's exits and way in; a door a world names must exist in its manifest. */
+export function connect(entries: Entry[]): World[] {
+  const index = new Map(entries.map((e, i) => [e.id, i]))
+  const find = (id: string, from: string) => {
+    const i = index.get(id)
+    if (i === undefined) throw new Error(`${from} leads to ${id}, which is not a world`)
+    return i
+  }
+  const main = entries.flatMap((e, i) => (e.host ? [] : [i]))
+  const worlds = entries.map((e): World => {
+    const ring = main.indexOf(index.get(e.id)!)
+    const to = e.to ? find(e.to, e.id) : main[(ring + 1) % main.length]
+    const exits: Exit[] = [{ name: 'portal', to, portal: e.portal }]
+    for (const [name, id] of Object.entries(e.opens ?? {})) {
+      const door = e.doors.find((d) => d.name === name)
+      if (!door) throw new Error(`${e.id} has no door called ${name}`)
+      exits.push({ name, to: find(id, e.id), portal: door.portal })
+    }
+    return { ...e, exits, parent: [0, 0], pocket: e.host !== undefined }
+  })
+  for (const [i, w] of worlds.entries()) {
+    const from = w.host === undefined ? main[(main.indexOf(i) - 1 + main.length) % main.length] : find(w.host, w.id)
+    const e = worlds[from].exits.findIndex((x) => x.to === i)
+    if (e < 0) throw new Error(`${worlds[from].id} has no way into ${w.id}`)
+    w.parent = [from, e]
+  }
+  return worlds
+}
+
+export const WORLDS: World[] = connect(ENTRIES)
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** A world's number as its panel shows it: 04 for the fourth main world, 03.1 for the first pocket world inside the third. */
+export function numberOf(worlds: World[], i: number): string {
+  const w = worlds[i]
+  if (!w.pocket) return pad(worlds.filter((x) => !x.pocket).indexOf(w) + 1)
+  const host = w.parent[0], pockets = worlds[host].exits.filter((x) => worlds[x.to].pocket)
+  return `${numberOf(worlds, host)}.${pockets.findIndex((x) => x.to === i) + 1}`
+}
+
+/** A world's place in the count: 04 / 10 for a main world, 03.1 for a pocket world. */
+export const countOf = (worlds: World[], i: number) => numberOf(worlds, i) + (worlds[i].pocket ? '' : ` / ${pad(worlds.filter((w) => !w.pocket).length)}`)
+
+/** The main world a world belongs to on the ring: itself, or a pocket world's host. */
+export const mainOf = (worlds: World[], i: number) => (worlds[i].pocket ? worlds[i].parent[0] : i)

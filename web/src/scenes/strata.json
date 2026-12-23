@@ -1,0 +1,202 @@
+{
+ "portal": {
+  "layer": 3,
+  "z": 0.78,
+  "cx": 0.571762,
+  "cy": 0.475396,
+  "hw": 0.023373,
+  "hh": 0.046746,
+  "r": 0.0,
+  "shape": "ellipse",
+  "detail": [
+   3.0,
+   1.3
+  ]
+ },
+ "layers": [
+  {
+   "name": "room",
+   "z": 1.26209,
+   "span": [
+    3.88252,
+    1.95272
+   ],
+   "depth": {
+    "src": "room.depth.webp",
+    "near": 1.26209,
+    "far": 2.810558
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/room.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "table",
+   "z": 0.63265,
+   "span": [
+    4.10396,
+    2.04498
+   ],
+   "depth": {
+    "src": "table.depth.webp",
+    "near": 0.632649,
+    "far": 1.430215
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/table.webp",
+      "rect": [
+       0.0,
+       0.185256,
+       1.0,
+       0.814744
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/table.webp",
+      "rect": [
+       0.0,
+       0.185256,
+       1.0,
+       0.814744
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "props",
+   "z": 0.67356,
+   "span": [
+    4.07611,
+    2.03338
+   ],
+   "depth": {
+    "src": "props.depth.webp",
+    "near": 0.673561,
+    "far": 1.446217
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/props.webp",
+      "rect": [
+       0.363619,
+       0.0,
+       0.636381,
+       0.882828
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/props.webp",
+      "rect": [
+       0.363619,
+       0.0,
+       0.636381,
+       0.882828
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "magnifier",
+   "z": 0.77509,
+   "span": [
+    4.02,
+    2.01
+   ],
+   "depth": {
+    "src": "magnifier.depth.webp",
+    "near": 0.775093,
+    "far": 0.786058
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/magnifier.webp",
+      "rect": [
+       0.542946,
+       0.4178,
+       0.079479,
+       0.115429
+      ]
+     },
+     {
+      "src": "night/magnifier.x3.webp",
+      "rect": [
+       0.543303,
+       0.418538,
+       0.078773,
+       0.113728
+      ]
+     },
+     {
+      "src": "night/magnifier.x1.3.webp",
+      "rect": [
+       0.543431,
+       0.418777,
+       0.058713,
+       0.11327
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/magnifier.webp",
+      "rect": [
+       0.542946,
+       0.4178,
+       0.079479,
+       0.115429
+      ]
+     },
+     {
+      "src": "day/magnifier.x3.webp",
+      "rect": [
+       0.543303,
+       0.418538,
+       0.078773,
+       0.113728
+      ]
+     },
+     {
+      "src": "day/magnifier.x1.3.webp",
+      "rect": [
+       0.543431,
+       0.418737,
+       0.058713,
+       0.113309
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -2,7 +2,8 @@
 // chord, a dive crossfades it into the next world's, and wind rises with the dive's speed. Passing
 // through a portal rings the arriving world's chord with a rush of air, a theme switch chimes, and
 // links and buttons answer a hover with a quiet tick. Silent until the visitor turns it on.
-import { smooth, wrap } from './camera.ts'
+import { smooth } from './camera.ts'
+import type { Route } from './route.ts'
 import type { Theme, World } from './worlds.ts'
 
 // Each world's chord, as MIDI notes: a slow walk through D major that comes home at the end.
@@ -17,6 +18,15 @@ export const CHORDS: Record<string, number[]> = {
   aninest: [45, 52, 54, 61], // A 6
   workshop: [47, 54, 57, 62], // B minor 7
   home: [38, 50, 57, 64], // D, added ninth
+  // the pocket worlds, in the same key: each a step aside from its host's chord
+  'tiny-heist': [40, 47, 55, 59], // E minor, on tiptoe
+  quiznest: [45, 52, 59, 64], // A, added ninth
+  toss: [43, 50, 59, 66], // G maj7, open
+  strata: [42, 49, 54, 61], // F# minor
+  tidewatch: [38, 45, 54, 61], // D maj7, low as the sea
+  satchel: [45, 52, 57, 64], // A, open fifths
+  slidelore: [40, 52, 59, 66], // E minor 9
+  afterglow: [47, 54, 59, 66], // B, open fifths
 }
 const VOLUME = 0.7
 const VOICE = 0.022 // gain of each oscillator; eight voices of two oscillators stay well under clipping
@@ -24,7 +34,7 @@ const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12)
 
 interface Bank { gain: GainNode; oscs: OscillatorNode[][]; world: number; level: number }
 
-export function createSound(worlds: World[]) {
+export function createSound(worlds: World[], route: Route) {
   let ctx: AudioContext | null = null, on = false
   let master: GainNode, pad: BiquadFilterNode, wind: GainNode, windTone: BiquadFilterNode
   let verb: ConvolverNode, noise: AudioBuffer
@@ -95,9 +105,9 @@ export function createSound(worlds: World[]) {
     source.start()
   }
 
-  /** Sets a bank to world j's chord at a level; it is only retuned while all but silent. */
+  /** Sets a bank to world j's chord at a level; it is only retuned as it begins to sound, and one fading out keeps its chord. */
   function set(b: Bank, j: number, level: number, now: number) {
-    if (b.world !== j) {
+    if (b.world !== j && level > 0.01) {
       const notes = CHORDS[worlds[j].id] ?? CHORDS.desk
       b.oscs.forEach((pair, v) => { for (const o of pair) o.frequency.setTargetAtTime(hz(notes[v]), now, 0.02) })
       b.world = j
@@ -145,7 +155,6 @@ export function createSound(worlds: World[]) {
   }
 
   return {
-    get on() { return on },
     /** Turns the sound on or off; returns whether it is now on. */
     toggle() {
       on = !on
@@ -167,14 +176,14 @@ export function createSound(worlds: World[]) {
     /** Follows scroll position u (in worlds), the dive's zoom speed (log-scale per second) and the theme. */
     update(u: number, speed: number, theme: Theme) {
       if (!ctx || !on) return
-      const now = ctx.currentTime, n = worlds.length, k = Math.floor(u), x = smooth(0.5, 0.97, u - k)
+      const now = ctx.currentTime, k = Math.floor(u), x = smooth(0.5, 0.97, u - k)
       if (k !== passed) {
-        if (k > passed) pass(ctx, wrap(k, n), k - passed > 1) // only going in: scrolling back out is quiet
+        if (k > passed) pass(ctx, route.world(k), k - passed > 1) // only going in: scrolling back out is quiet
         passed = k
       }
       // banks alternate by world, so the one fading in is always the one already tuned
-      set(banks[((k % 2) + 2) % 2], wrap(k, n), 1 - x, now)
-      set(banks[(((k + 1) % 2) + 2) % 2], wrap(k + 1, n), x, now)
+      set(banks[((k % 2) + 2) % 2], route.world(k), 1 - x, now)
+      set(banks[(((k + 1) % 2) + 2) % 2], route.world(k + 1), x, now)
       const w = Math.min(1, speed / 5) ** 1.5 * 0.5
       if (Math.abs(w - windLevel) > 0.01) {
         wind.gain.setTargetAtTime(w, now, 0.1)
@@ -190,7 +199,7 @@ export function createSound(worlds: World[]) {
     /** Two soft notes of the world on screen: rising into day, falling into night. */
     chime(theme: Theme, u: number) {
       if (!ctx || !on) return
-      const t = ctx.currentTime, notes = CHORDS[worlds[wrap(Math.floor(u), worlds.length)].id] ?? CHORDS.desk
+      const t = ctx.currentTime, notes = CHORDS[worlds[route.world(Math.floor(u))].id] ?? CHORDS.desk
       const [a, b] = theme === 'day' ? [notes[1] + 12, notes[3] + 12] : [notes[3] + 12, notes[1] + 12]
       bell(ctx, a, t, 0.04, 1.2)
       bell(ctx, b, t + 0.13, 0.04, 1.6)

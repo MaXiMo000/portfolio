@@ -1,9 +1,8 @@
 // The page's words as HTML, written into index.html at build time so every word is there before any
 // script runs (search engines, link previews, no JavaScript). The page script then brings them to life.
-import type { Story, World } from './worlds.ts'
+import { countOf, numberOf, type Story, type World } from './worlds.ts'
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#39' })[c]};`)
-const pad = (i: number) => String(i).padStart(2, '0')
 /** When a part of a panel starts to arrive, as a share of the panel's arrival (see styles.css). */
 const at = (d: number) => `--d:${d.toFixed(3)}`
 
@@ -51,14 +50,39 @@ export function storyHTML(s: Story) {
 export function caseHTML(worlds: World[], i: number, prev: number, next: number) {
   const w = worlds[i]
   return `<article class="case" style="--accent:${w.color}">`
-    + `<header class="case-head"><p class="case-kicker">${pad(i + 1)} / ${pad(worlds.length)} · Case study</p><button class="close" type="button">Close</button></header>`
+    + `<header class="case-head"><p class="case-kicker">${countOf(worlds, i)} · Case study</p><button class="close" type="button">Close</button></header>`
     + `<div class="case-grid"><div class="case-intro"><h2 id="case-title">${escape(w.panel.title)}</h2>`
     + `<p class="line">${escape(w.panel.line)}</p><p class="links">${linksHTML(w)}</p>${shotsHTML(w.panel.story!, w.panel.title)}</div>${storyHTML(w.panel.story!)}</div>`
     + `<footer class="case-foot"><button type="button" data-world="${prev}"><span aria-hidden="true">←</span> ${escape(worlds[prev].panel.title)}</button>`
     + `<button type="button" data-world="${next}">${escape(worlds[next].panel.title)} <span aria-hidden="true">→</span></button></footer></article>`
 }
 
-/** One panel per world: where it is, its title, line, proof and links, and its case study if it has one. */
+/** A world as a place to be in or go back to: its title, unless that names something else than a place. */
+const asPlace = (w: World) => ({ desk: 'the desk', home: 'the house' })[w.id] ?? w.panel.title
+
+/** A button to world i, through exit `exit` of the world it is in: named, as the world behind a door may also be the one the path came from. */
+const doorHTML = (i: number, exit: number, label: string, text: string) =>
+  `<button class="door${exit < 0 ? ' back' : ''}" type="button" data-world="${i}" data-exit="${exit}" aria-label="${escape(label)}">${escape(text)}</button>`
+
+/** The way back out of pocket world i to the world the path came from: its host, or another world that leads there (see panels.ts). */
+export function backHTML(worlds: World[], i: number, from: number) {
+  const place = asPlace(worlds[from])
+  return doorHTML(from, -1, `Back to ${place}, out of ${worlds[i].panel.title}`, `Back to ${place}`)
+}
+
+/**
+ * World i's doors, as buttons that dive through them, and the way back out of a pocket world: every
+ * way through works by keyboard, and on a narrow screen that leaves a door off to the side.
+ */
+function doorsHTML(worlds: World[], i: number) {
+  const w = worlds[i]
+  const ways = w.exits.slice(1).map(({ to }, e) => doorHTML(to, e + 1, `Step inside ${worlds[to].panel.title}`, worlds[to].panel.title))
+  if (w.pocket) ways.push(backHTML(worlds, i, w.parent[0]))
+  if (!ways.length) return ''
+  return `<p class="doors" style="${at(0.58)}">${w.exits.length > 1 ? '<span class="label">Step inside</span>' : ''}${ways.join('')}</p>`
+}
+
+/** One panel per world: where it is, its title, line, proof, links and doors, and its case study if it has one. */
 export function panelsHTML(worlds: World[]) {
   return worlds.map((w, i) => {
     const title = i === 0 ? 'h1' : 'h2'
@@ -68,25 +92,33 @@ export function panelsHTML(worlds: World[]) {
     const more = w.panel.story ? `<button class="more" type="button" data-story="${i}">Case study</button>` : ''
     const links = w.panel.links.length || more ? `<p class="links" style="${at(0.5)}">${more}${linksHTML(w)}</p>` : ''
     const story = w.panel.story ? `<div class="story">${shotsHTML(w.panel.story, w.panel.title)}${storyHTML(w.panel.story)}</div>` : ''
-    return `<section class="panel" style="--accent:${w.color}" data-n="${pad(i + 1)}" aria-labelledby="world-${w.id}">`
-      + `<p class="kicker"><span class="count">${pad(i + 1)} / ${pad(worlds.length)}</span>`
+    return `<section class="panel${w.pocket ? ' pocket' : ''}" style="--accent:${w.color}" data-n="${numberOf(worlds, i)}" aria-labelledby="world-${w.id}">`
+      + `<p class="kicker"><span class="count">${countOf(worlds, i)}</span>`
       // the place name decodes on arrival (panels.ts); screen readers get it whole
       + `<span class="place"><span class="sr">${escape(w.place)}</span><span aria-hidden="true">${escape(w.place)}</span></span></p>`
-      + `<${title} class="title" id="world-${w.id}"><span class="sr">${escape(w.panel.title)}</span><span aria-hidden="true">${letters(w.panel.title)}</span></${title}>`
-      + `<p class="line" style="${at(0.24)}">${escape(w.panel.line)}</p>${proof}${links}${story}</section>`
+      + `<${title} class="title" id="world-${w.id}" tabindex="-1"><span class="sr">${escape(w.panel.title)}</span><span aria-hidden="true">${letters(w.panel.title)}</span></${title}>`
+      + `<p class="line" style="${at(0.24)}">${escape(w.panel.line)}</p>${proof}${links}${doorsHTML(worlds, i)}${story}</section>`
   }).join('\n')
 }
 
-/** The index: one entry per world, to warp there. */
+/** The index: one row per main world, to go there, with the pocket worlds inside it as chips on its row. */
 export function indexHTML(worlds: World[]) {
-  return worlds.map((w, i) =>
-    `<li><button class="entry" type="button" data-world="${i}" style="--accent:${w.color};--i:${i}">`
-    + `<span class="num">${pad(i + 1)}</span><span class="name">${escape(w.panel.title)}</span><span class="where">${escape(w.place)}</span></button></li>`).join('')
+  const pocket = (host: number) => worlds.flatMap((p, j) => (p.pocket && p.parent[0] === host
+    ? [`<button class="inside" type="button" data-world="${j}" style="--accent:${p.color}" aria-label="${escape(`${p.panel.title}, a world within ${asPlace(worlds[host])}`)}">${escape(p.panel.title)}</button>`]
+    : []))
+  let row = 0
+  return worlds.map((w, i) => {
+    if (w.pocket) return ''
+    const inside = pocket(i)
+    return `<li style="--i:${row++}"><button class="entry" type="button" data-world="${i}" style="--accent:${w.color}">`
+      + `<span class="num">${numberOf(worlds, i)}</span><span class="name">${escape(w.panel.title)}</span><span class="where">${escape(w.place)}</span></button>`
+      + (inside.length ? `<span class="insides">${inside.join('')}</span>` : '') + '</li>'
+  }).join('')
 }
 
-/** The gauge: one ring per world, to warp there. */
+/** The gauge: one ring per main world, to go there. */
 export function gaugeHTML(worlds: World[]) {
-  return worlds.map((w) =>
+  return worlds.filter((w) => !w.pocket).map((w) =>
     `<button class="ring" type="button" style="--accent:${w.color}" aria-label="${escape(w.panel.title)}">`
     + `<span class="ring-label" aria-hidden="true">${escape(w.panel.title)}</span></button>`).join('')
 }

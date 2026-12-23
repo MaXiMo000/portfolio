@@ -77,14 +77,16 @@ export function createComposer<C extends Canvas>(canvasOf: (w: number, h: number
       const g = canvas.getContext('2d') as Context
       g.imageSmoothingQuality = 'high' // plates are often drawn smaller than their images
       const W = w / r.w, H = h / r.h // texels per plate width and height
-      g.setTransform(1, 0, 0, 1, -r.x * W, -r.y * H)
       images.forEach((im, k) => {
         const b = k ? bitmaps.get(im.url) : base
-        const [x, y, bw, bh] = im.rect
+        const [x, y, bw, bh] = im.rect, left = (x - r.x) * W, top = (y - r.y) * H, right = left + bw * W, bottom = top + bh * H
         // a sharper crop only helps once the texture holds more texels than the base image has there
         if (!b || (k && W * bw <= (base.width / images[0].rect[2]) * bw)) return
-        if (k) g.clearRect(x * W, y * H, bw * W, bh * H) // a crop replaces what is under it, so glass is not drawn twice
-        g.drawImage(b, x * W, y * H, bw * W, bh * H)
+        if (k) { // a crop replaces what is under it, so glass is not drawn twice, except in the texels it only partly covers
+          const x0 = Math.ceil(left), y0 = Math.ceil(top)
+          g.clearRect(x0, y0, Math.floor(right) - x0, Math.floor(bottom) - y0)
+        }
+        g.drawImage(b, left, top, right - left, bottom - top)
       })
       return canvas
     },

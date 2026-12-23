@@ -18,16 +18,15 @@
  "layers": [
   {
    "name": "outside",
-   "z": 6.90159,
+   "z": 6.9002,
    "span": [
     3.79951,
     1.91813
    ],
    "depth": {
-    "src": "outside.depth.png",
-    "near": 6.901589,
-    "far": 120.000008,
-    "inverse": true
+    "src": "outside.depth.webp",
+    "near": 6.900201,
+    "far": 120.000008
    },
    "images": {
     "night": [
@@ -56,16 +55,15 @@
   },
   {
    "name": "room",
-   "z": 1.2613,
+   "z": 1.25639,
    "span": [
     4.42803,
     2.18001
    ],
    "depth": {
-    "src": "room.depth.png",
-    "near": 1.261298,
-    "far": 3.163426,
-    "inverse": true
+    "src": "room.depth.webp",
+    "near": 1.256389,
+    "far": 3.195707
    },
    "images": {
     "night": [
@@ -76,6 +74,24 @@
        0.0,
        1.0,
        1.0
+      ]
+     },
+     {
+      "src": "night/room.painting.x3.webp",
+      "rect": [
+       0.243377,
+       0.283823,
+       0.183302,
+       0.21574
+      ]
+     },
+     {
+      "src": "night/room.painting.x1.3.webp",
+      "rect": [
+       0.295333,
+       0.344855,
+       0.079431,
+       0.093502
       ]
      }
     ],
@@ -88,22 +104,39 @@
        1.0,
        1.0
       ]
+     },
+     {
+      "src": "day/room.painting.x3.webp",
+      "rect": [
+       0.243377,
+       0.283823,
+       0.183302,
+       0.21574
+      ]
+     },
+     {
+      "src": "day/room.painting.x1.3.webp",
+      "rect": [
+       0.295333,
+       0.344855,
+       0.079431,
+       0.093502
+      ]
      }
     ]
    }
   },
   {
    "name": "bed",
-   "z": 2.06941,
+   "z": 2.06889,
    "span": [
     4.12507,
     2.05378
    ],
    "depth": {
-    "src": "bed.depth.png",
-    "near": 2.069408,
-    "far": 2.993331,
-    "inverse": true
+    "src": "bed.depth.webp",
+    "near": 2.068895,
+    "far": 3.0002
    },
    "images": {
     "night": [
@@ -132,16 +165,15 @@
   },
   {
    "name": "nightstand",
-   "z": 2.59883,
+   "z": 2.59793,
    "span": [
     4.03039,
     2.01433
    ],
    "depth": {
-    "src": "nightstand.depth.png",
-    "near": 2.598831,
-    "far": 2.995368,
-    "inverse": true
+    "src": "nightstand.depth.webp",
+    "near": 2.597927,
+    "far": 3.112193
    },
    "images": {
     "night": [
@@ -175,12 +207,7 @@
     4.02,
     2.01
    ],
-   "depth": {
-    "src": "glass.depth.png",
-    "near": 2.674,
-    "far": 2.70157,
-    "inverse": true
-   },
+   "depth": null,
    "images": {
     "night": [
      {
@@ -213,10 +240,10 @@
      {
       "src": "night/glass.x3.webp",
       "rect": [
-       0.456549,
-       0.546736,
-       0.008273,
-       0.029974
+       0.463852,
+       0.546692,
+       0.009232,
+       0.03006
       ]
      }
     ],
@@ -251,14 +278,31 @@
      {
       "src": "day/glass.x3.webp",
       "rect": [
-       0.456549,
-       0.546736,
-       0.008273,
-       0.029974
+       0.463852,
+       0.546692,
+       0.009232,
+       0.03006
       ]
      }
     ]
    }
+  }
+ ],
+ "doors": [
+  {
+   "name": "painting",
+   "layer": 1,
+   "z": 3.030603,
+   "cx": 0.335056,
+   "cy": 0.391587,
+   "hw": 0.030551,
+   "hh": 0.035949,
+   "r": 0.0,
+   "shape": "rect",
+   "detail": [
+    3.0,
+    1.3
+   ]
   }
  ]
 }
