@@ -45,19 +45,36 @@ void main() {
   gl_Position = vec4(u_f * (u_org.xy + u_s * p) + u_shift * v_w, v_w - 2.0 * u_near, v_w);
 }`
 
-// Texture n of an array, which GLSL only takes a constant index for.
-const each = (theme: string) => Array.from({ length: LEVELS }, (_, n) => `${n < LEVELS - 1 ? `n == ${n} ? ` : ''}look(u_${theme}[${n}], tc, pixel, blur, behind)`).join(' : ')
+/**
+ * A GLSL function: the plate's picture at uv in one theme, from the sharpest of its textures there, and
+ * how much of a picture there is. Its textures are those of sampler array `textures`, of which GLSL
+ * takes only a constant index; where they are on the plate comes from place `from` on.
+ */
+const picture = (name: string, textures: string, count: string, from: number) => `
+vec4 ${name}(vec2 uv, float pixel, float blur, bool behind, out float there) {
+  vec4 c = vec4(0.0);
+  there = 0.0;
+  for (int n = ${count} - 1; n >= 0 && there < 1.0; n--) {
+    vec4 at = u_tex[${from} + n];
+    vec2 tc = (uv - at.xy) / at.zw, e = min(tc, 1.0 - tc);
+    float soft = u_feather[${from} + n], shows = (1.0 - there) * (soft > 0.0 ? smoothstep(0.0, soft, min(e.x, e.y)) : 1.0);
+    if (shows > 0.0) c += shows * (${Array.from({ length: LEVELS }, (_, n) => `${n < LEVELS - 1 ? `n == ${n} ? ` : ''}look(${textures}[${n}], tc, pixel / at.w, blur, behind)`).join(' : ')});
+    there += shows;
+  }
+  return c;
+}`
 
 export const FS = `#version 300 es
 precision highp float;
 in vec3 v_at;
 in float v_w;
-// The plate's textures, coarsest first, each fading into the next, sharper one at that one's edges.
-uniform int u_levels;
-uniform vec4 u_tex[${LEVELS}];      // where each is on the plate, uv: min (xy) and size (zw)
-uniform float u_feather[${LEVELS}]; // and how far it fades in from its edges, in its own uv
-uniform sampler2D u_a[${LEVELS}];   // of the current theme
-uniform sampler2D u_b[${LEVELS}];   // of the previous theme, while crossfading
+// The plate's textures in the current theme and, while some of it shows, in the previous one: coarsest first,
+// each fading into the next, sharper one at that one's edges.
+uniform ivec2 u_levels;                 // how many there are of each theme
+uniform vec4 u_tex[${2 * LEVELS}];      // where each is on the plate, uv: min (xy) and size (zw); those of the previous theme come after ${LEVELS}
+uniform float u_feather[${2 * LEVELS}]; // and how far it fades in from its edges, in its own uv
+uniform sampler2D u_a[${LEVELS}];
+uniform sampler2D u_b[${LEVELS}];
 uniform vec3 u_org;      // where the world and the plate are, and what of them shows, as above
 uniform float u_s;
 uniform vec2 u_ray;
@@ -74,7 +91,8 @@ uniform highp sampler2D u_d;
 uniform highp sampler2D u_mesh;
 uniform highp vec4 u_cells;
 uniform bool u_exact;    // whether pixels where the mesh is off the surface look for it
-uniform float u_mix;     // share of u_b still showing
+uniform float u_mix;     // the share of the previous theme that still shows, or less than 0 when there is nothing to show of it
+uniform vec4 u_spread;   // the current theme spreads as a widening circle: its centre, its radius and its soft edge, in pixels; 0 when it does not
 uniform int u_mode;      // 0 plain, 1 cut the openings open, 2 only mark the openings (on the stencil or in the depth buffer), 3 light the first one's edge
 uniform vec4 u_holes[${MAX_EXITS}]; // openings' centres (xy) and half sizes (zw), in plate heights
 uniform vec2 u_radii[${MAX_EXITS}]; // their corner radii in plate heights, at the top and at the bottom; negative for an ellipse
@@ -138,7 +156,8 @@ float surface(vec2 uv) {
 
 // How solid the plate's picture is at uv.
 float solid(vec2 uv) {
-  return textureLod(u_a[0], (uv - u_tex[0].xy) / u_tex[0].zw, 0.0).a;
+  if (u_levels.x > 0) return textureLod(u_a[0], (uv - u_tex[0].xy) / u_tex[0].zw, 0.0).a;
+  return textureLod(u_b[0], (uv - u_tex[${LEVELS}].xy) / u_tex[${LEVELS}].zw, 0.0).a;
 }
 
 // Where the mesh is off the plate's surface, moves a point of it along the view ray to where that meets the
@@ -225,24 +244,8 @@ vec4 look(sampler2D t, vec2 tc, float pixel, float blur, bool behind) {
   return behind ? c * textureLod(t, tc, sharp).a / max(c.a, 1e-3) : c;
 }
 
-// The same of the plate's texture n, with what still shows of the previous theme.
-vec4 level(int n, vec2 tc, float pixel, float blur, bool behind) {
-  vec4 c = ${each('a')};
-  return u_mix > 0.0 ? mix(c, ${each('b')}, u_mix) : c;
-}
-
-// The plate's picture at uv, from the sharpest of its textures there; and how much of a picture there is.
-vec4 picture(vec2 uv, float pixel, float blur, bool behind, out float there) {
-  vec4 c = vec4(0.0);
-  there = 0.0;
-  for (int n = u_levels - 1; n >= 0 && there < 1.0; n--) {
-    vec2 tc = (uv - u_tex[n].xy) / u_tex[n].zw, e = min(tc, 1.0 - tc);
-    float shows = (1.0 - there) * (u_feather[n] > 0.0 ? smoothstep(0.0, u_feather[n], min(e.x, e.y)) : 1.0);
-    if (shows > 0.0) c += shows * level(n, tc, pixel / u_tex[n].w, blur, behind);
-    there += shows;
-  }
-  return c;
-}
+${picture('current', 'u_a', 'u_levels.x', 0)}
+${picture('previous', 'u_b', 'u_levels.y', LEVELS)}
 
 // The depth a point so far ahead of the camera has in the depth buffer.
 float buffered(float w) {
@@ -284,8 +287,16 @@ void main() {
   }
   if (u_mode == 1 && d < -0.5 * px) discard;
   float blur = max(min(log2(1.0 + u_focus.y * abs(1.0 - u_focus.x / w)), u_focus.z), log2(1.0 + 0.25 * hidden));
-  float there;
-  vec4 c = picture(uv, pixel, blur, hidden > 0.0, there);
+  float there = 0.0, was = 0.0;
+  vec4 c = vec4(0.0);
+  if (u_mix < 0.0) c = current(uv, pixel, blur, hidden > 0.0, there);
+  else {
+    float before = u_mix; // how much of the previous theme shows here
+    if (u_spread.w > 0.0) before = max(before, smoothstep(u_spread.z - u_spread.w, u_spread.z, distance(gl_FragCoord.xy, u_spread.xy)));
+    if (before < 1.0) c = current(uv, pixel, blur, hidden > 0.0, there) * (1.0 - before);
+    if (before > 0.0) c += previous(uv, pixel, blur, hidden > 0.0, was) * before;
+    there = mix(there, was, before);
+  }
   if (u_depth.y != 0.0 && c.a < ${SOLID} * there) gl_FragDepth = buffered(${LAST}.0 * w);
   if (u_mode == 1) c *= min(d / px + 0.5, 1.0);
   o = c * u_alpha;

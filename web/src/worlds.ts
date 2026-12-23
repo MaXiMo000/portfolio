@@ -3,6 +3,7 @@
 // last back to the first; doors (other openings, named in the manifest) lead off the ring, into
 // pocket worlds or across to other worlds, and every pocket's own portal leads on somewhere.
 import type { Rect, Span } from './camera.ts'
+import type { Pixels } from './compose.ts'
 import type { Motes } from './motes.ts'
 import { scene, type Door, type Manifest } from './plates.ts'
 import deskScene from './scenes/desk.json' with { type: 'json' }
@@ -25,8 +26,8 @@ import slideloreScene from './scenes/slidelore.json' with { type: 'json' }
 import afterglowScene from './scenes/afterglow.json' with { type: 'json' }
 
 export type Theme = 'day' | 'night'
-/** Paints the `r` part of a plate (in its uv) at `w` by `h` texels, ready to upload. */
-export type Painter = (r: Rect, w: number, h: number, theme: Theme) => Promise<ImageBitmap | HTMLCanvasElement>
+/** Paints the `r` part of a plate (in its uv) at `w` by `h` texels, ready to upload; `fast` while nothing on screen moves (see compose.ts). */
+export type Painter = (r: Rect, w: number, h: number, theme: Theme, fast: boolean) => Promise<Pixels>
 
 /**
  * One plate of a world, listed far to near in drawing order. `z` is its nearest depth; a depth map,

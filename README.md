@@ -160,11 +160,11 @@ web/
     sound.ts          the optional generated soundscape
     plates.ts         loads a world's plate images and depth maps
     residency.ts      keeps nearby worlds painted and lets go of the rest
-    compose.ts        decodes plate images and composes them into texture pixels
+    compose.ts        decodes plate images and depth maps, and composes textures' pixels in strips
     paint.worker.ts   runs compose.ts off the page's thread
-    textures.ts       sizes plate textures and uploads them to the GPU
+    textures.ts       sizes plate textures and uploads them to the GPU, a few strips a frame
     program.ts        compiles shaders
-    input.ts          wheel, swipes, pinches and keys: a damped spring that lands on a world once the hand rests
+    input.ts          wheel, swipes, pinches and keys: a damped spring that goes on to rest on a world once the hand lets go
     styles.css, fonts.css
     scenes/           one manifest per world
   public/

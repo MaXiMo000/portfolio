@@ -1,8 +1,8 @@
-// Where the scroll lands once the hand rests, what gestures do, and how the view waits.
+// What gestures do, where the view lands after them, and how it waits.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { REST } from '../src/camera.ts'
-import { createScroll, landing } from '../src/input.ts'
+import { panelIn, panelOut, REST } from '../src/camera.ts'
+import { createScroll } from '../src/input.ts'
 
 const near = (a: number | null, b: number) => assert.ok(a !== null && Math.abs(a - b) < 1e-9, `${a} is not ${b}`)
 
@@ -39,22 +39,46 @@ function page(reduced = false) {
   return { scroll, looks, zooms, count, send, run }
 }
 
-test('a view near a resting point eases onto it straight away', () => {
-  near(landing(REST + 2.05, 1, false), REST + 2)
-  near(landing(REST + 2.95, -1, false), REST + 3)
+/** The wheel events of a trackpad that is flicked, 60 a second: the fingers push up to `px` pixels each, then they run out by themselves. */
+const flick = (px: number) => Array.from({ length: 160 }, (_, i) => Math.round(px * (i < 6 ? (i + 1) / 6 : Math.exp((6 - i) / 20))))
+
+test('one flick goes to the next world in one go, however hard it is', () => {
+  for (const px of [16, 30, 60, 120]) {
+    const { scroll, send, run } = page()
+    let slowest = Infinity, words = 0, least = 1
+    for (const deltaY of [...flick(px), ...Array(200).fill(0)]) {
+      if (deltaY) send('wheel', 1000 / 60, { deltaY })
+      run(1 / 60)
+      if (scroll.pos > REST + 0.1 && scroll.pos < REST + 0.8) slowest = Math.min(slowest, scroll.velocity)
+      const world = Math.floor(scroll.pos), f = scroll.pos - world
+      if (world < 1) continue
+      words = Math.max(words, panelIn(f) * (1 - panelOut(f)))
+      if (words > 0.95) least = Math.min(least, panelIn(f) * (1 - panelOut(f)))
+    }
+    near(scroll.pos, REST + 1)
+    assert.ok(slowest > 0.15, `slowed down to ${slowest} on the way`)
+    assert.ok(least > 0.9, `the words were there, then faded to ${least}`)
+  }
 })
 
-test('mid-dive it waits, then lands onwards or back by which way it was going', () => {
-  assert.equal(landing(REST + 2.5, 1, false), null)
-  near(landing(REST + 2.4, 1, true), REST + 3) // well into the dive going on: the next world
-  near(landing(REST + 2.2, 1, true), REST + 2) // barely in: back
-  near(landing(REST + 2.6, -1, true), REST + 2) // going back past the carry: the world it came from
-  near(landing(REST + 2.8, -1, true), REST + 3) // barely back: onwards again
+test('a hand that hardly moves the wheel leaves the view where it was', () => {
+  const { scroll, send, run } = page()
+  for (let i = 0; i < 8; i++) send('wheel', 16, { deltaY: 3 })
+  run(0.2)
+  assert.ok(scroll.target > REST, 'it waits for more')
+  run(4)
+  near(scroll.pos, REST)
 })
 
-test('it lands the same below the first world', () => {
-  near(landing(REST - 0.6, 1, true), REST)
-  near(landing(REST - 0.6, -1, true), REST - 1)
+test('a hand that keeps on goes through world after world, and lands on the one ahead', () => {
+  const { scroll, send, run } = page()
+  for (let i = 0; i < 180; i++) {
+    send('wheel', 1000 / 60, { deltaY: 18 })
+    run(1 / 60)
+  }
+  assert.ok(scroll.pos > REST + 2.1 && scroll.pos < REST + 2.6, `${scroll.pos}`)
+  run(4)
+  near(scroll.pos, REST + 3)
 })
 
 test('each sideways gesture of a trackpad looks one thing along, whichever way the last one went', () => {
@@ -97,15 +121,18 @@ test('a click glides to the next world at an even pace, slower than a hand would
   near(scroll.pos, REST + 1)
 })
 
-test('while it glides, a hand going the same way adds to it and the other way takes over', () => {
+test('while it glides, a hand going the same way hurries it on and the other way takes it back', () => {
   const { scroll, send, run } = page()
   scroll.go(REST + 1)
   run(1)
-  send('wheel', 1000, { deltaY: 64 })
-  near(scroll.target, REST + 1.05)
   const at = scroll.pos
+  send('wheel', 1000, { deltaY: 64 })
+  assert.ok(scroll.target > at + 0.05 && scroll.target < REST + 0.9, `${scroll.target}`)
+  run(0.2)
+  assert.equal(scroll.target, REST + 1)
+  const then = scroll.pos
   send('wheel', 1000, { deltaY: -64 })
-  near(scroll.target, at - 0.05)
+  near(scroll.target, then - 0.05)
   run(6)
   near(scroll.pos, REST)
 })
