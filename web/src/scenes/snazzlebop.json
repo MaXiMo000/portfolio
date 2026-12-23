@@ -135,15 +135,15 @@
   },
   {
    "name": "podiums",
-   "z": 2.88316,
+   "z": 2.91,
    "span": [
     4.03389,
     2.01579
    ],
    "depth": {
     "src": "podiums.depth.webp",
-    "near": 2.883156,
-    "far": 3.550625
+    "near": 2.91,
+    "far": 3.75742
    },
    "images": {
     "night": [
