@@ -7,13 +7,17 @@ import { createComposer, download, type Box, type Job, type Reply, type Request 
 import type { Layer, Portal, Theme } from './worlds.ts'
 
 interface Image { src: string; rect: Box }
+/** A door: an opening besides the portal, named so the worlds can say where it leads. */
+export interface Door { name: string; portal: Portal }
+
 export interface Manifest {
   portal: Portal
+  doors?: (Portal & { name: string })[]
   layers: {
     name: string
     z: number
     span: [number, number]
-    depth: { src: string; near: number; far: number; inverse?: boolean } | null
+    depth: { src: string; near: number; far: number } | null
     images: Partial<Record<Theme, Image[]>>
     clips?: { rect: Box; src: Partial<Record<Theme, string>> }[]
   }[]
@@ -90,9 +94,26 @@ export async function pickFormat() {
   }
 }
 
-/** A world's layers and portal from its manifest. A theme that is not rendered yet borrows the other's images. */
-export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Portal } {
-  const url = (src: string) => `/worlds/${id}/${avif ? src.replace(/\.webp$/, '.avif') : src}`
+/** The opening a close-up crop is around, from its file name: `night/room.window.x3.webp` the window, `night/tv.x3.webp` the portal; '' for a whole plate. */
+const around = (src: string) => {
+  const crop = /(?:\.([a-z-]+))?\.x[\d.]+\.webp$/.exec(src)
+  return crop ? crop[1] ?? 'portal' : ''
+}
+
+/** The rect that holds every one of these images. */
+function drawnRect(images: Image[]) {
+  const x = Math.min(...images.map((i) => i.rect[0])), y = Math.min(...images.map((i) => i.rect[1]))
+  return { x, y, w: Math.max(...images.map((i) => i.rect[0] + i.rect[2])) - x, h: Math.max(...images.map((i) => i.rect[1] + i.rect[3])) - y }
+}
+
+declare const __PRINTS__: Record<string, string> | undefined // each world's fingerprint, set by the build (vite.config.ts)
+const prints = typeof __PRINTS__ === 'undefined' ? {} : __PRINTS__
+
+/** A world's layers, portal and doors from its manifest. A theme that is not rendered yet borrows the other's images. */
+export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Portal; doors: Door[] } {
+  const print = prints[id] ? `?v=${prints[id]}` : ''
+  const file = (src: string) => `/worlds/${id}/${src}${print}`
+  const url = (src: string) => file(avif ? src.replace(/\.webp$/, '.avif') : src)
   const layers = m.layers.map((l): Layer => {
     const pick = (theme: Theme) => {
       const list = l.images[theme] ?? l.images.night ?? l.images.day ?? []
@@ -101,9 +122,10 @@ export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Porta
     return {
       z: l.z,
       span: l.span as Span,
-      depth: l.depth ? { url: url(l.depth.src), near: l.depth.near, far: l.depth.far, inverse: l.depth.inverse } : undefined,
-      images: (theme) => pick(theme).map((i) => url(i.src)),
-      clips: l.clips?.map(({ rect: [x, y, w, h], src }) => ({ rect: { x, y, w, h }, src: { day: src.day && url(src.day), night: src.night && url(src.night) } })),
+      depth: l.depth ? { url: file(l.depth.src), near: l.depth.near, far: l.depth.far } : undefined,
+      images: (theme, crops) => pick(theme).filter((i) => ['', crops].includes(around(i.src))).map((i) => url(i.src)),
+      drawn: drawnRect(Object.values(l.images).flatMap((list) => list?.slice(0, 1) ?? [])),
+      clips: l.clips?.map(({ rect: [x, y, w, h], src }) => ({ rect: { x, y, w, h }, src: { day: src.day && file(src.day), night: src.night && file(src.night) } })),
       density(r, theme) {
         let best = 0
         for (const im of pick(theme)) {
@@ -115,32 +137,54 @@ export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Porta
       paint: (r, w, h, theme) => paints().paint({ images: pick(theme).map((im) => ({ url: url(im.src), rect: im.rect })), r, w, h }),
     }
   })
-  return { layers, portal: m.portal }
+  return { layers, portal: m.portal, doors: (m.doors ?? []).map(({ name, ...portal }) => ({ name, portal })) }
 }
 
-const urlsOf = (layers: Layer[], theme: Theme) => layers.flatMap((l) => l.images?.(theme) ?? [])
+const urlsOf = (layers: Layer[], theme: Theme, crops: string) => layers.flatMap((l) => l.images?.(theme, crops) ?? [])
 
-/** Decodes what these layers draw for a theme. */
-export async function load(layers: Layer[], theme: Theme) {
-  for (const [u, h] of await paints().load(urlsOf(layers, theme))) heights.set(u, h)
+/** Decodes what these layers draw for a theme, with the crops around the opening named `crops` ('' for none), and their depth maps unless they are `shaped` already. */
+export async function load(layers: Layer[], theme: Theme, crops: string, shaped: boolean) {
+  const [images] = await Promise.all([paints().load(urlsOf(layers, theme, crops)), shaped || loadDepths(layers)])
+  for (const [u, h] of images) heights.set(u, h)
 }
 
 /** Starts fetching what these layers draw for a theme now, for the first load() to take. */
-export function preload(layers: Layer[], theme: Theme) {
-  paints().preload(urlsOf(layers, theme))
+export function preload(layers: Layer[], theme: Theme, crops: string) {
+  paints().preload(urlsOf(layers, theme, crops))
 }
 
 /** Lets go of what these layers draw for a theme: once it is painted, or once a load() that failed or was left behind ends. */
-export function unload(layers: Layer[], theme: Theme) {
-  paints().unload(urlsOf(layers, theme))
+export function unload(layers: Layer[], theme: Theme, crops: string) {
+  paints().unload(urlsOf(layers, theme, crops))
 }
 
-/** Decodes every depth map (they are small and every texture layout needs them); they are data, so they skip colour management. */
+const depthLoads = new Map<string, Promise<void>>()
+
+/** Decodes these layers' depth maps, each held until it is taken or dropped; they are data, so they skip colour management. */
 export async function loadDepths(layers: Layer[]) {
-  await Promise.all(layers.flatMap((l) => (l.depth ? [l.depth.url] : [])).map(async (u) => {
-    depths.set(u, await createImageBitmap(await download(u), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+  await Promise.all(layers.flatMap((l) => (l.depth ? [l.depth.url] : [])).map((u) => {
+    let loading = depthLoads.get(u)
+    if (!loading) {
+      loading = download(u).then((blob) => createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((b) => {
+        if (depthLoads.get(u) === loading) depths.set(u, b)
+        else b.close() // dropped meanwhile
+      })
+      depthLoads.set(u, loading)
+      loading.catch(() => depthLoads.delete(u)) // fetched afresh on the retry
+    }
+    return loading
   }))
 }
 
-/** A loaded depth map. */
-export const depthImage = (url: string) => depths.get(url)
+/** Hands over a loaded depth map, for the caller to close; it is fetched afresh when it is next needed. */
+export function takeDepth(url: string) {
+  const map = depths.get(url)
+  depths.delete(url)
+  depthLoads.delete(url)
+  return map
+}
+
+/** Lets go of these layers' depth maps that no one has taken. */
+export function dropDepths(layers: Layer[]) {
+  for (const { depth } of layers) if (depth) takeDepth(depth.url)?.close()
+}

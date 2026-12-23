@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { contactHTML, gaugeHTML, indexHTML, panelsHTML, worldPage } from './src/markup.ts'
@@ -51,4 +52,17 @@ function page(): Plugin {
   }
 }
 
-export default defineConfig({ plugins: [page()] })
+/**
+ * A fingerprint of each world's rendered files. It goes into their addresses (see plates.ts), so
+ * browsers may keep them for good (netlify.toml) and still fetch a world afresh once it changes.
+ */
+function fingerprints() {
+  return Object.fromEntries(WORLDS.map(({ id }) => {
+    const hash = createHash('sha256'), dir = join(import.meta.dirname, 'public/worlds', id)
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.includes('.')) // not the folders
+    for (const f of files.sort()) hash.update(f).update(readFileSync(join(dir, f)))
+    return [id, hash.digest('hex').slice(0, 8)]
+  }))
+}
+
+export default defineConfig({ plugins: [page()], define: { __PRINTS__: JSON.stringify(fingerprints()) } })

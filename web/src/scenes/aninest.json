@@ -49,16 +49,15 @@
   },
   {
    "name": "street",
-   "z": 1.99685,
+   "z": 1.99176,
    "span": [
     4.34692,
     2.14622
    ],
    "depth": {
-    "src": "street.depth.png",
-    "near": 1.996844,
-    "far": 15.047,
-    "inverse": true
+    "src": "street.depth.webp",
+    "near": 1.991764,
+    "far": 15.047
    },
    "images": {
     "night": [
@@ -87,16 +86,15 @@
   },
   {
    "name": "stalls",
-   "z": 1.32469,
+   "z": 1.2763,
    "span": [
     4.69268,
     2.29028
    ],
    "depth": {
-    "src": "stalls.depth.png",
-    "near": 1.324694,
-    "far": 9.457799,
-    "inverse": true
+    "src": "stalls.depth.webp",
+    "near": 1.2763,
+    "far": 9.622767
    },
    "images": {
     "night": [
@@ -107,6 +105,24 @@
        0.0,
        0.91976,
        1.0
+      ]
+     },
+     {
+      "src": "night/stalls.lantern.x3.webp",
+      "rect": [
+       0.360356,
+       0.33574,
+       0.101386,
+       0.182799
+      ]
+     },
+     {
+      "src": "night/stalls.lantern.x1.3.webp",
+      "rect": [
+       0.389099,
+       0.38752,
+       0.04393,
+       0.079217
       ]
      }
     ],
@@ -119,22 +135,39 @@
        0.919927,
        1.0
       ]
+     },
+     {
+      "src": "day/stalls.lantern.x3.webp",
+      "rect": [
+       0.360356,
+       0.33574,
+       0.101386,
+       0.182799
+      ]
+     },
+     {
+      "src": "day/stalls.lantern.x1.3.webp",
+      "rect": [
+       0.389099,
+       0.38752,
+       0.04393,
+       0.079217
+      ]
      }
     ]
    }
   },
   {
    "name": "lantern",
-   "z": 3.70312,
+   "z": 3.702,
    "span": [
     4.02,
     2.01
    ],
    "depth": {
-    "src": "lantern.depth.png",
-    "near": 3.70312,
-    "far": 3.8,
-    "inverse": true
+    "src": "lantern.depth.webp",
+    "near": 3.702004,
+    "far": 3.80858
    },
    "images": {
     "night": [
@@ -196,6 +229,23 @@
      }
     ]
    }
+  }
+ ],
+ "doors": [
+  {
+   "name": "lantern",
+   "layer": 2,
+   "z": 3.95,
+   "cx": 0.411066,
+   "cy": 0.427111,
+   "hw": 0.016897,
+   "hh": 0.030467,
+   "r": 0.0,
+   "shape": "ellipse",
+   "detail": [
+    3.0,
+    1.3
+   ]
   }
  ]
 }

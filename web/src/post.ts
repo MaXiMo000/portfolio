@@ -1,6 +1,7 @@
 // The lens: worlds are drawn into an offscreen target, then put on screen with bloom around bright
 // lights, a zoom blur that grows with the dive's speed, a little colour fringing towards the edges,
 // a vignette, film grain, and an iris that opens on the first view.
+import { createProgram } from './program.ts'
 
 /** What the lens does to one frame. */
 export interface Lens {
@@ -22,8 +23,8 @@ export interface Post {
   init(): void
   /** Sizes the offscreen targets to the canvas, in device pixels. */
   resize(width: number, height: number): void
-  /** Directs drawing into the offscreen target. */
-  begin(): void
+  /** Directs drawing into the offscreen target, or into a corner of it, of so many pixels. */
+  begin(width: number, height: number): void
   /** Puts the offscreen target on screen through the lens. */
   end(lens: Lens): void
 }
@@ -44,12 +45,13 @@ precision highp float;
 in vec2 v_uv;
 uniform sampler2D u_src;
 uniform vec2 u_texel; // the source's texel size
+uniform vec2 u_part; // how much of the source holds the picture
 uniform float u_threshold; // negative: keep everything
 out vec4 o;
+vec3 at(vec2 p) { return texture(u_src, min(v_uv * u_part + p, u_part - 0.5 * u_texel)).rgb; }
 void main() {
   vec2 h = u_texel;
-  vec3 c = (texture(u_src, v_uv).rgb * 4.0 + texture(u_src, v_uv - h).rgb + texture(u_src, v_uv + h).rgb
-    + texture(u_src, v_uv + vec2(h.x, -h.y)).rgb + texture(u_src, v_uv - vec2(h.x, -h.y)).rgb) / 8.0;
+  vec3 c = (at(vec2(0.0)) * 4.0 + at(-h) + at(h) + at(vec2(h.x, -h.y)) + at(vec2(-h.x, h.y))) / 8.0;
   if (u_threshold >= 0.0) {
     float l = max(c.r, max(c.g, c.b)), knee = 0.25;
     float k = clamp(l - u_threshold + knee, 0.0, 2.0 * knee);
@@ -78,6 +80,7 @@ const LENS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 uniform sampler2D u_scene;
+uniform vec2 u_part; // how much of it holds the picture
 uniform sampler2D u_bloom;
 uniform vec2 u_center;
 uniform float u_streak;
@@ -100,9 +103,11 @@ float hash(vec2 p) {
 
 // The scene at a point scaled by s about the centre, red and blue pulled apart along the way.
 vec3 fringed(vec2 d, float s) {
-  return vec3(texture(u_scene, u_center + d * s * (1.0 + u_fringe)).r,
-              texture(u_scene, u_center + d * s).g,
-              texture(u_scene, u_center + d * s * (1.0 - u_fringe)).b);
+  vec2 c = u_center * u_part, most = u_part - 0.5 / vec2(textureSize(u_scene, 0));
+  d *= s * u_part;
+  return vec3(texture(u_scene, min(c + d * (1.0 + u_fringe), most)).r,
+              texture(u_scene, min(c + d, most)).g,
+              texture(u_scene, min(c + d * (1.0 - u_fringe), most)).b);
 }
 
 void main() {
@@ -134,30 +139,14 @@ void main() {
 interface Target { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number }
 
 export function createPost(gl: WebGL2RenderingContext): Post {
-  let down: WebGLProgram, up: WebGLProgram, lens: WebGLProgram
-  let loc: Record<string, WebGLUniformLocation | null> = {}
+  type Program = ReturnType<typeof createProgram>
+  let down: Program, up: Program, lens: Program
   let vao: WebGLVertexArrayObject
-  let scene: Target | null = null, stencil: WebGLRenderbuffer | null = null
+  let scene: Target | null = null, depth: WebGLRenderbuffer | null = null // with the stencil
   let levels: Target[] = []
   let float = false
   let width = 1, height = 1
-
-  function program(fs: string, names: string[], prefix: string) {
-    const shader = (type: number, src: string) => {
-      const s = gl.createShader(type)!
-      gl.shaderSource(s, src)
-      gl.compileShader(s)
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
-      return s
-    }
-    const p = gl.createProgram()
-    gl.attachShader(p, shader(gl.VERTEX_SHADER, VS))
-    gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs))
-    gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) ?? 'link')
-    for (const n of names) loc[prefix + n] = gl.getUniformLocation(p, `u_${n}`)
-    return p
-  }
+  const whole = new Float32Array([1, 1]), part = new Float32Array(whole) // how much of the scene's target holds this frame, across and up
 
   function target(w: number, h: number, hdr: boolean): Target {
     const tex = gl.createTexture()
@@ -178,8 +167,8 @@ export function createPost(gl: WebGL2RenderingContext): Post {
       gl.deleteFramebuffer(t.fb)
       gl.deleteTexture(t.tex)
     }
-    gl.deleteRenderbuffer(stencil)
-    scene = stencil = null
+    gl.deleteRenderbuffer(depth)
+    scene = depth = null
     levels = []
   }
 
@@ -191,16 +180,15 @@ export function createPost(gl: WebGL2RenderingContext): Post {
 
   const post: Post = {
     init() {
-      loc = {}
-      down = program(DOWN, ['src', 'texel', 'threshold'], 'down.')
-      up = program(UP, ['src', 'texel'], 'up.')
-      lens = program(LENS, ['scene', 'bloom', 'center', 'streak', 'taps', 'fringe', 'glow', 'vignette', 'grain', 'seed', 'reveal', 'exposure', 'aspect'], 'lens.')
-      gl.useProgram(lens)
-      gl.uniform1i(loc['lens.scene'], 0)
-      gl.uniform1i(loc['lens.bloom'], 1)
+      down = createProgram(gl, VS, DOWN, [], ['texel', 'part', 'threshold'])
+      up = createProgram(gl, VS, UP, [], ['texel'])
+      lens = createProgram(gl, VS, LENS, [], ['scene', 'part', 'bloom', 'center', 'streak', 'taps', 'fringe', 'glow', 'vignette', 'grain', 'seed', 'reveal', 'exposure', 'aspect'])
+      gl.useProgram(lens.prog)
+      gl.uniform1i(lens.loc.scene, 0)
+      gl.uniform1i(lens.loc.bloom, 1)
       vao = gl.createVertexArray()! // the triangle needs no attributes
       float = gl.getExtension('EXT_color_buffer_float') !== null // softer, unbanded glow where it can render to half floats
-      scene = stencil = null
+      scene = depth = null
       levels = []
       post.resize(width, height)
     },
@@ -209,56 +197,61 @@ export function createPost(gl: WebGL2RenderingContext): Post {
       height = h
       free()
       scene = target(w, h, false)
-      stencil = gl.createRenderbuffer()
-      gl.bindRenderbuffer(gl.RENDERBUFFER, stencil)
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.STENCIL_INDEX8, w, h)
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil)
+      depth = gl.createRenderbuffer()
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth)
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, w, h)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth)
       for (let i = 0; i < LEVELS; i++) levels.push(target(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)), float))
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     },
-    begin() {
+    begin(w, h) {
+      part[0] = w / width
+      part[1] = h / height
       gl.bindFramebuffer(gl.FRAMEBUFFER, scene!.fb)
-      gl.viewport(0, 0, width, height)
+      gl.viewport(0, 0, w, h)
     },
     end(l) {
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_STENCIL_ATTACHMENT]) // done with, so a phone need not store it
       gl.disable(gl.BLEND)
       gl.disable(gl.STENCIL_TEST)
       gl.bindVertexArray(vao)
       gl.activeTexture(gl.TEXTURE0)
       if (l.bloom > 0) {
-        gl.useProgram(down)
+        gl.useProgram(down.prog)
         for (let i = 0; i < LEVELS; i++) {
           const src = i ? levels[i - 1] : scene!, t = levels[i]
           gl.bindTexture(gl.TEXTURE_2D, src.tex)
-          gl.uniform2f(loc['down.texel'], 1 / src.w, 1 / src.h)
-          gl.uniform1f(loc['down.threshold'], i === 0 ? l.threshold : -1)
+          gl.uniform2f(down.loc.texel, 1 / src.w, 1 / src.h)
+          gl.uniform2fv(down.loc.part, i ? whole : part)
+          gl.uniform1f(down.loc.threshold, i === 0 ? l.threshold : -1)
           pass(t, t.w, t.h)
         }
-        gl.useProgram(up)
+        gl.useProgram(up.prog)
         gl.enable(gl.BLEND)
         gl.blendFunc(gl.ONE, gl.ONE)
         for (let i = LEVELS - 1; i > 0; i--) {
           gl.bindTexture(gl.TEXTURE_2D, levels[i].tex)
-          gl.uniform2f(loc['up.texel'], 1 / levels[i].w, 1 / levels[i].h)
+          gl.uniform2f(up.loc.texel, 1 / levels[i].w, 1 / levels[i].h)
           pass(levels[i - 1], levels[i - 1].w, levels[i - 1].h)
         }
         gl.disable(gl.BLEND)
       }
-      gl.useProgram(lens)
+      gl.useProgram(lens.prog)
       gl.bindTexture(gl.TEXTURE_2D, scene!.tex)
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_2D, levels[0].tex)
-      gl.uniform2f(loc['lens.center'], l.center[0], l.center[1])
-      gl.uniform1f(loc['lens.streak'], l.streak)
-      gl.uniform1i(loc['lens.taps'], l.taps)
-      gl.uniform1f(loc['lens.fringe'], l.fringe)
-      gl.uniform1f(loc['lens.glow'], l.bloom)
-      gl.uniform1f(loc['lens.vignette'], l.vignette)
-      gl.uniform1f(loc['lens.grain'], l.grain)
-      gl.uniform1f(loc['lens.seed'], l.seed)
-      gl.uniform1f(loc['lens.reveal'], l.reveal)
-      gl.uniform1f(loc['lens.exposure'], l.exposure)
-      gl.uniform2f(loc['lens.aspect'], width / height, 1)
+      gl.uniform2fv(lens.loc.part, part)
+      gl.uniform2f(lens.loc.center, l.center[0], l.center[1])
+      gl.uniform1f(lens.loc.streak, l.streak)
+      gl.uniform1i(lens.loc.taps, l.taps)
+      gl.uniform1f(lens.loc.fringe, l.fringe)
+      gl.uniform1f(lens.loc.glow, l.bloom)
+      gl.uniform1f(lens.loc.vignette, l.vignette)
+      gl.uniform1f(lens.loc.grain, l.grain)
+      gl.uniform1f(lens.loc.seed, l.seed)
+      gl.uniform1f(lens.loc.reveal, l.reveal)
+      gl.uniform1f(lens.loc.exposure, l.exposure)
+      gl.uniform2f(lens.loc.aspect, width / height, 1)
       pass(null, width, height)
       // let go of the targets, so the next frame never samples what it draws into
       gl.bindTexture(gl.TEXTURE_2D, null)

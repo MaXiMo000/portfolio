@@ -5,6 +5,7 @@
 // They fill the air in front of every plate and the corridor the camera flies down to the portal,
 // space that nothing else occupies, so they never sit inside a surface.
 import { TAN, plateHeight, plateWidth } from './camera.ts'
+import { createProgram, type Uniforms } from './program.ts'
 import type { Theme, World } from './worlds.ts'
 
 export type MoteKind = 'drift' | 'rise' | 'fall' | 'glow' | 'bubble'
@@ -167,8 +168,7 @@ export function createMotes(gl: WebGL2RenderingContext, worlds: World[]) {
   const data = worlds.map(moteData)
   const colors = worlds.map((w) => ({ day: w.motes.colors.day.map(hex), night: w.motes.colors.night.map(hex) }))
   const kinds = worlds.map((w) => KINDS.indexOf(w.motes.kind))
-  let prog: WebGLProgram, vao: WebGLVertexArrayObject, buffers: WebGLBuffer[] = []
-  let loc: Record<string, WebGLUniformLocation | null> = {}
+  let prog: WebGLProgram, loc: Uniforms, vao: WebGLVertexArrayObject, buffers: WebGLBuffer[] = []
   const pick = (list: number[][], k: number) => list[k % list.length]
   const flat = new Float32Array(12)
 
@@ -179,24 +179,7 @@ export function createMotes(gl: WebGL2RenderingContext, worlds: World[]) {
 
   return {
     init() {
-      const shader = (type: number, src: string) => {
-        const s = gl.createShader(type)!
-        gl.shaderSource(s, src)
-        gl.compileShader(s)
-        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
-        return s
-      }
-      prog = gl.createProgram()
-      gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS))
-      gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS))
-      gl.bindAttribLocation(prog, 0, 'a_box')
-      gl.bindAttribLocation(prog, 1, 'a_p')
-      gl.linkProgram(prog)
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(prog) ?? 'link')
-      loc = {}
-      for (const n of ['org', 's', 'f', 'shift', 'tan', 'time', 'kind', 'speed', 'size', 'twinkle', 'view', 'life', 'mix', 'a', 'b', 'light', 'motion', 'pointer']) {
-        loc[n] = gl.getUniformLocation(prog, `u_${n}`)
-      }
+      ;({ prog, loc } = createProgram(gl, VS, FS, ['a_box', 'a_p'], ['org', 's', 'f', 'shift', 'tan', 'time', 'kind', 'speed', 'size', 'twinkle', 'view', 'life', 'mix', 'a', 'b', 'light', 'motion', 'pointer']))
       gl.useProgram(prog)
       gl.uniform1f(loc.tan, TAN)
       vao = gl.createVertexArray()!

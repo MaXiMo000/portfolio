@@ -1,15 +1,18 @@
-// Worlds Within: one endless zoom through the work. Wires the canvas, scroll, panels, cursor and
-// theme together and runs the frame loop: while motion is welcome and someone is there (the motes
+// Worlds Within: one endless zoom through the work. Wires the canvas, scroll, path, panels, cursor
+// and theme together and runs the frame loop: while motion is welcome and someone is there (the motes
 // drift, the camera breathes), otherwise only while something on screen is changing.
 import './styles.css'
-import { REST, wrap } from './camera.ts'
+import { AHEAD, REST } from './camera.ts'
 import { createCursor } from './cursor.ts'
 import { createEngine, type Effects, type Engine } from './engine.ts'
+import { createGaze } from './gaze.ts'
 import { createScroll } from './input.ts'
 import { createMenu } from './menu.ts'
+import { createPace } from './pace.ts'
 import { createPanels } from './panels.ts'
 import { loadDepths, pickFormat, preload, setDetail } from './plates.ts'
-import { createResidency } from './residency.ts'
+import { createResidency, type Keep } from './residency.ts'
+import { createRoute } from './route.ts'
 import { createSound } from './sound.ts'
 import { createStories } from './story.ts'
 import { WORLDS, type Theme } from './worlds.ts'
@@ -17,12 +20,14 @@ import { WORLDS, type Theme } from './worlds.ts'
 const THEME_FADE = 0.3 // seconds
 const REVEAL = 1.8 // seconds for the first view to open
 const READY_LATEST = 12000 // ms: show whatever is painted by then, even if the network is slow
-const PEEK = 0.04 // how far a hovered portal draws the camera in, in worlds of scroll
-const SLOW = 1 / 40 // frames slower than this on average, in seconds, make the canvas less dense, then the lens lighter
+const MOVES = 0.02 // worlds a second from which the view counts as moving
 const IDLE = 30000 // ms without input before the worlds slow to a hold, to save battery
 const WARP_OUT = 0.45 // seconds for the lens to shut on a warp to a far world
 const WARP_IN = 0.9 // seconds for it to open again on arrival
 const WARP_LATEST = 8000 // ms: open on whatever is painted by then
+const RESTING = 1500 // ms at rest before the worlds behind the doors are fetched, so a door opens at once
+const WAIT_AT = 0.85 // how far into a dive the view waits for the world beyond to be painted
+const WAIT_LATEST = 5000 // ms: then it goes on regardless, as that world's words are there already
 
 const root = document.documentElement
 const canvas = document.querySelector<HTMLCanvasElement>('#stage')!
@@ -42,6 +47,7 @@ const linked = () => {
   return Math.max(0, WORLDS.findIndex((w) => w.id === id))
 }
 const start = linked()
+const route = createRoute(WORLDS, start) // the path the view is on (see route.ts); a world's way in leads back out of it
 
 let theme: Theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'
 const showTheme = () => {
@@ -54,25 +60,73 @@ showTheme()
 let engine: Engine | null = null
 try {
   await pickFormat()
-  if ('WebGL2RenderingContext' in window) preload(WORLDS[start].layers, theme) // the first world loads alongside the code and depth maps
-  await loadDepths(WORLDS.flatMap((w) => w.layers))
-  engine = createEngine(canvas, WORLDS, theme, () => { residency?.relayout(); wake() }) // a lost GPU context came back
+  if ('WebGL2RenderingContext' in window) preload(WORLDS[start].layers, theme, 'portal') // the first world loads alongside the code and depth maps
+  await loadDepths(WORLDS[start].layers) // other worlds' come with their plates (see plates.ts load)
+  engine = createEngine(canvas, WORLDS, route, theme, () => { residency?.relayout(); wake() }) // a lost GPU context came back
 } catch {
   engine = null
 }
-const residency = engine && createResidency(engine, WORLDS, theme, start, lite, () => wake())
-const scroll = engine && createScroll(reduced, () => {
-  hint.classList.add('gone')
-  stir()
+const residency = engine && createResidency(engine, WORLDS, theme, start, () => wake())
+const gaze = engine && createGaze(engine, reduced)
+const scroll = engine && createScroll(canvas, reduced, {
+  moved() {
+    hint.classList.add('gone')
+    stir()
+  },
+  onward() { // into the opening that is open, as the mouse is on it or its chip or it is looked at, or else along the path
+    if (fx.hover >= 0) lead(Math.floor(scroll!.pos), fx.hover)
+  },
+  zoom(x, y) { // into the opening there, or else along the path
+    const e = pick(...ndc(x, y), 2)
+    if (e >= 0) lookAt(Math.floor(scroll!.pos), e)
+  },
+  look(d, done) { // aside, at the next opening over; nowhere while the view is on its way through a world
+    const k = Math.floor(scroll!.pos), e = gaze!.swipe(k, resting() ? d : 0, done)
+    if (e >= 0) {
+      onStage = false // what the mouse was left on no longer counts, until it moves
+      lookAt(k, e)
+    }
+    stir()
+  },
+  depth: (u) => engine!.zoomAt(u),
 })
-// Going to a world: the next one is a dive; a farther one is a warp, so the worlds in between (not
-// painted yet) never flash past: the lens shuts with a rush, the view moves while it is dark, and it
-// opens on the world once that is painted.
-let warp: { to: number; landed: boolean; since: number } | null = null
-const go = (j: number) => {
-  const k = Math.floor(scroll!.target - REST + 1e-6), d = wrap(j - wrap(k, WORLDS.length), WORLDS.length)
-  if (d < 2 || reduced || !root.classList.contains('ready')) return scroll!.go(REST + k + d)
-  warp = { to: k + d, landed: false, since: 0 }
+// Going to a world: the one the path came from is a zoom back out; one that an opening leads into is a
+// dive through it; any other is a warp, so the worlds in between (not painted yet) never flash past:
+// the lens shuts with a rush, the view moves while it is dark, and it opens on the world once that is
+// painted.
+let warp: { world: number; to: number | null; since: number } | null = null // to: its index on the path, once there
+let paths = 0 // counts changes of path, so the worlds to keep are worked out again
+let restingSince = 0 // since when the view has been at rest, on this path
+/** Leads the path on from world(k) through its opening e. */
+const lead = (k: number, e: number) => {
+  if (route.exit(k) === e) return
+  route.branch(k, e)
+  paths++
+  restingSince = performance.now()
+}
+/** Looks at opening e of world(k), which the path then leads through. */
+const lookAt = (k: number, e: number) => {
+  gaze!.look(k, e)
+  lead(k, e)
+}
+/** Puts the view at the start of world j, on a path of its own; returns its index there. */
+const land = (j: number) => {
+  const k = route.restart(Math.floor(scroll!.pos), j)
+  paths++
+  scroll!.jump(k)
+  return k
+}
+const go = (j: number, through = -1) => { // through: the opening clicked, when more than one leads there
+  if (!scroll) return document.querySelector(`#world-${WORLDS[j].id}`)?.closest('.panel')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }) // the plain page
+  // an opening is one of the world on screen; any other choice sets out from the world the view is heading for
+  const at = Math.floor(scroll.pos), k = through >= 0 ? at : Math.round(scroll.target - REST)
+  const way = warp ? null : route.way(k, j, through, at)
+  if (way) {
+    if (way.exit >= 0) lookAt(k, way.exit)
+    return scroll.go(REST + way.k)
+  }
+  if (reduced || !root.classList.contains('ready')) return scroll.go(REST + land(j))
+  warp = { world: j, to: null, since: 0 }
   root.classList.add('warping')
   stir()
 }
@@ -83,33 +137,89 @@ const hud = {
 }
 let panels: ReturnType<typeof createPanels> | null = null
 try {
-  panels = createPanels(document.querySelector('#panels')!, hud, WORLDS, reduced, go)
+  panels = createPanels(document.querySelector('#panels')!, hud, WORLDS, route, reduced, go)
 } catch {
   engine = null // the page's markup does not match the worlds: show it as a plain page
 }
-const sound = createSound(WORLDS)
+const sound = createSound(WORLDS, route)
 const cursor = engine && !reduced && matchMedia('(pointer: fine)').matches ? createCursor(root) : null
 
-let running = false, last = 0, fade = 0, shownWorld = start, revealFrom = -1, opened = reduced ? 1 : 0, shut = 0, linkedWorld = start
+let running = false, last = 0, fade = 0, revealFrom = -1, opened = reduced ? 1 : 0, shut = 0, linkedWorld = start, hoverAt = 0
+let drawnAt = NaN // the k of the world on screen in the last frame, whose openings the engine knows the places of
 const clock0 = performance.now()
 // The worlds' own clock, in seconds, for the motes, the grain and the breathing camera: it runs at
 // `life` speed, which eases to 0 once no one has touched the page for IDLE and back up on input.
 let ambient = 0, life = reduced ? 0 : 1, stirred = clock0
 const look = { x: 0, y: 0, tx: 0, ty: 0 }
-const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, light: false, pointer: [0, 0], push: 0, live: !reduced && !lite }
-let onStage = false, overPortal = false, peek = 0 // the mouse is over the scene, over the portal; how far it peeks in
+const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, share: 1, light: false, pointer: [0, 0], push: 0, live: !reduced && !lite, hover: -1, turn: gaze?.turn ?? AHEAD, resting: false, instant: reduced }
+let onStage = false, under = -1 // whether the mouse is over the scene, and the opening it was on in the last frame
+let chip: { world: number; exit: number } | null = null // the door whose chip in a panel is hovered or focused
 
-/** Whether a point (NDC) is inside the portal on screen, while its world rests. */
-function inPortal(x: number, y: number) {
-  const f = scroll!.pos - Math.floor(scroll!.pos), p = engine!.portal()
-  if (f < 0.04 || f > 0.24 || !root.classList.contains('ready')) return false
-  const dx = (x - p.x) / p.rx, dy = (y - p.y) / p.ry
-  return p.ellipse ? dx * dx + dy * dy < 1 : Math.abs(dx) < 1 && Math.abs(dy) < 1
+/** A point on the page in NDC: -1 to 1 across and up. */
+const ndc = (x: number, y: number): [number, number] => [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2]
+
+/** Whether a world rests on screen, so that what is in it can be looked at and opened. */
+function resting() {
+  const f = scroll!.pos - Math.floor(scroll!.pos)
+  return f > 0.04 && f < 0.24 && root.classList.contains('ready') && !warp
+}
+
+/** The opening of the world on screen at a point (NDC), while the world rests; or -1. */
+const pick = (x: number, y: number, reach = 1) => (resting() ? gaze!.under(x, y, fx.hover, reach) : -1)
+
+/** The opening the mouse is on, or -1. */
+const pointed = () => (onStage ? pick(fx.pointer[0], fx.pointer[1]) : -1)
+
+let keptFor = '' // what the kept worlds were worked out for
+let doorsOf = NaN // the k of the world whose doors these are
+const doors = new Set<number>() // the exits whose worlds are kept as well, until the view moves on: those pointed at, and once it has rested, all
+/**
+ * The worlds to keep painted, most urgent first: the path around the view (with the crops its dives
+ * need), the worlds behind the portals of this one and the next even where the path goes through a
+ * door, then those behind this one's doors, small, so a door opens at once.
+ */
+function keep(k: number, still: boolean) {
+  if (k !== doorsOf) {
+    doorsOf = k
+    doors.clear()
+  }
+  const here = route.world(k), exits = WORLDS[here].exits, back = scroll!.target < k // on the way back out
+  if (fx.hover >= 0) doors.add(fx.hover)
+  if (still && !lite) for (let e = 0; e < exits.length; e++) doors.add(e)
+  const key = `${k} ${paths} ${fx.hover} ${doors.size} ${back}`
+  if (key === keptFor) return
+  keptFor = key
+  const list: Keep[] = [[here, 1, route.exit(k)]]
+  if (back) list.push([route.world(k - 1), 1, route.exit(k - 1)])
+  if (!back || !lite) list.push([route.world(k + 1), 1, route.exit(k + 1)])
+  if (!lite) list.push([exits[0].to, 0.5, -1], [route.world(k - 1), 0.5, route.exit(k - 1)], [route.world(k + 2), 0.25, -1], [WORLDS[route.world(k + 1)].exits[0].to, 0.25, -1])
+  if (fx.hover >= 0) list.push([exits[fx.hover].to, 0.5, -1])
+  for (const e of doors) list.push([exits[e].to, 0.25, -1])
+  residency!.at(here)
+  residency!.keep(list)
+}
+
+/** Whether world(k) has nothing to show yet. */
+const dark = (k: number) => !engine!.painted(route.world(k))
+let freeAt = 0 // when nothing last held the view back
+/**
+ * Holds the view back from a world with nothing to show yet: before the opening it is on its way
+ * into, or in the start view of the world it is on its way out of.
+ */
+function hold(sc: NonNullable<typeof scroll>, now: number) {
+  const k = Math.floor(sc.pos)
+  sc.least = dark(k - 1) ? k + 0.01 : -Infinity
+  sc.most = dark(k + 1) ? Math.max(k + WAIT_AT, sc.pos) : Infinity
+  if (sc.target >= sc.least && sc.target <= sc.most) freeAt = now
+  else if (now - freeAt > WAIT_LATEST) {
+    sc.least = -Infinity
+    sc.most = Infinity
+  }
 }
 const meter = debug ? Object.assign(document.body.appendChild(document.createElement('pre')), { className: 'meter' }) : null
 let frames = 0, slow = 0, meterAt = 0
-let density = Math.min(devicePixelRatio, 1.5) // canvas pixels per CSS pixel: denser costs fill without adding detail the plates have
-let pace = 0, paced = 0 // average frame time, and how many seconds of frames it has seen
+const density = Math.min(devicePixelRatio, 1.5) // canvas pixels per CSS pixel: denser costs fill without adding detail the plates have
+const pace = createPace()
 
 /** Someone is there: the worlds come (back) to life. */
 function stir() {
@@ -120,7 +230,7 @@ function stir() {
 function wake() {
   if (running || !engine) return
   running = true
-  last = performance.now()
+  last = freeAt = performance.now()
   requestAnimationFrame(tick)
 }
 
@@ -132,6 +242,7 @@ function tick(now: number) {
   life += (alive - life) * (1 - Math.exp(-dt * 2))
   if (Math.abs(alive - life) < 1e-3) life = alive
   ambient += dt * life
+  hold(sc, now)
   let busy = sc.update(dt) || life > 0 // where motion is welcome, the worlds are alive while someone is there
   const ease = 1 - Math.exp(-dt * 3)
   look.x += (look.tx - look.x) * ease
@@ -139,7 +250,7 @@ function tick(now: number) {
   if (Math.abs(look.tx - look.x) + Math.abs(look.ty - look.y) > 1e-4) busy = true
   if (fade > 0) {
     fade = Math.max(0, fade - dt / THEME_FADE)
-    if (fade === 0) residency!.settle()
+    if (fade === 0) residency!.settle(root.dataset.theme as Theme)
     busy = true
   }
   if (revealFrom >= 0 && opened < 1) {
@@ -148,15 +259,14 @@ function tick(now: number) {
   }
   if (warp) { // shut the lens, move while it is dark, then wait for the world to be painted
     busy = true
-    if (!warp.landed) {
+    if (warp.to === null) {
       shut = Math.min(1, shut + dt / WARP_OUT)
       if (shut === 1) {
-        sc.jump(warp.to) // the world's start view: it drifts onto its resting point as the lens opens
-        warp.landed = true
+        warp.to = land(warp.world) // it drifts from the start view onto its resting point as the lens opens
         warp.since = now
       }
-    } else if (engine!.progress(wrap(warp.to, WORLDS.length), theme) >= 1 || now - warp.since > WARP_LATEST) {
-      sc.go(warp.to + REST)
+    } else if (engine!.progress(warp.world, theme) >= 1 || now - warp.since > WARP_LATEST) {
+      sc.go(REST + warp.to)
       warp = null
       root.classList.remove('warping')
     }
@@ -171,48 +281,50 @@ function tick(now: number) {
   const by = 0.28 * Math.sin(ambient * 0.19 + 0.7) + 0.12 * Math.sin(ambient * 0.53 + 2.1)
   fx.time = ambient
   fx.live = life > 0 && !lite // the loops hold their frame once the worlds have stilled
-  fx.velocity = sc.velocity + (warp && !warp.landed ? 8 * shut : 0) // the warp's rush, in the lens's zoom blur
-  const start = performance.now()
-  // hovering a portal draws the camera a little way in, and a click goes through it
-  const over = onStage && inPortal(fx.pointer[0], fx.pointer[1])
-  if (over !== overPortal) {
-    overPortal = over
-    cursor?.label(over ? 'Enter' : '')
-    canvas.classList.toggle('enter', over)
+  fx.velocity = sc.velocity + (warp?.to === null ? 8 * shut : 0) // the warp's rush, in the lens's zoom blur
+  const began = performance.now()
+  const k = Math.floor(sc.pos)
+  if (Math.abs(sc.velocity) > 1e-4 || Math.abs(sc.target - sc.pos) > 1e-3) restingSince = now
+  const still = !warp && now - restingSince > RESTING
+  const i = route.world(k), rests = resting(), chosen = gaze!.looked(k)
+  if (rests && !chosen && (still || (reduced && k !== drawnAt))) lead(k, 0) // back out of a door, the portal is the way on again
+  if (gaze!.update(k, i, dt, rests ? now - restingSince : 0, sc.target < k + REST - 0.04)) busy = true
+  // an opening that is hovered, or looked at, opens (a door, like an iris) and draws the camera a little way in; a click goes through it
+  const placed = k === drawnAt // a new world's openings have no place until it is drawn
+  const at = placed ? pointed() : -1
+  const over = at >= 0 || !placed || !rests ? at : chip?.world === i ? chip.exit : chosen || -1
+  if (at !== under) {
+    under = at
+    cursor?.label(at < 0 ? '' : `Enter ${WORLDS[WORLDS[i].exits[at].to].panel.title}`)
+    canvas.classList.toggle('enter', at >= 0)
   }
-  const lean = over && !reduced ? 1 : 0 // without motion, the portal is still a way in but the camera holds still
-  peek += (lean - peek) * (1 - Math.exp(-dt * 4))
+  if (over !== fx.hover) {
+    fx.hover = over
+    hoverAt = now
+    panels!.mark(i, over)
+  }
+  if (!placed) {
+    busy = true
+    chip = null // not every browser says that a button has lost the focus when its panel leaves
+  }
+  if (now - hoverAt < 400) busy = true // the door's iris is still moving
   fx.push += ((onStage && !reduced ? 1 : 0) - fx.push) * ease
-  if (Math.abs(peek - lean) > 1e-3) busy = true
-  engine!.render(sc.pos + peek * PEEK, Math.max(-1, Math.min(1, look.x + bx)), Math.max(-1, Math.min(1, look.y + by)), fade * fade * (3 - 2 * fade), fx)
-  residency!.at(wrap(Math.floor(sc.pos), WORLDS.length))
+  fx.resting = alive > 0 && still
+  fx.share = pace.frame(raw, Math.abs(sc.velocity) > MOVES, root.classList.contains('ready'))
+  fx.light = pace.light
+  engine!.render(sc.pos, Math.max(-1, Math.min(1, look.x + bx)), Math.max(-1, Math.min(1, look.y + by)), fade * fade * (3 - 2 * fade), fx)
+  keep(k, still)
   linkTo(sc.pos)
   panels!.update(sc.pos, time, engine!.zoomAt(sc.pos) - engine!.zoomAt(REST))
   sound.update(sc.pos, engine!.speed(), theme)
   cursor?.update(dt)
-  if (reduced) {
-    const world = Math.floor(sc.pos)
-    if (world !== shownWorld) canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' })
-    shownWorld = world
-  }
-  // A screen that cannot keep up draws fewer pixels, then, if that is not enough, through a lighter
-  // lens with fewer motes. A frame counts as at most 0.1 s, so the one late frame after the page was
-  // in the background barely moves the average, while a screen that is always that slow still does.
-  if (!fx.light && root.classList.contains('ready')) {
-    pace += (Math.min(raw, 0.1) - pace) * 0.05
-    if ((paced += raw) > 2 && pace > SLOW) {
-      if (density > 1) {
-        density = 1
-        fit()
-      } else fx.light = true
-      pace = paced = 0
-    }
-  }
+  if (reduced && k !== drawnAt) canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' })
+  drawnAt = k
   if (meter) {
     frames++
     if (dt > 1 / 50) slow++
     if (now - meterAt > 500) {
-      meter.textContent = `${Math.round((frames * 1000) / (now - meterAt))} fps · ${(performance.now() - start).toFixed(1)} ms · ${slow} slow · ${engine!.memory().toFixed(0)} MB · ${density}x${fx.light ? ' · light' : ''}${life < 1 ? ` · life ${life.toFixed(2)}` : ''}`
+      meter.textContent = `${Math.round((frames * 1000) / (now - meterAt))} fps · ${(performance.now() - began).toFixed(1)} ms · ${slow} slow · ${engine!.memory().toFixed(0)} MB · ${(density * fx.share).toFixed(2)}x${fx.light ? ' · light' : ''}${life < 1 ? ` · life ${life.toFixed(2)}` : ''}`
       frames = 0
       meterAt = now
     }
@@ -225,7 +337,7 @@ function tick(now: number) {
 function linkTo(pos: number) {
   const k = Math.round(pos - REST)
   if (warp || Math.abs(pos - REST - k) > 0.02) return
-  const i = wrap(k, WORLDS.length)
+  const i = route.world(k)
   if (i === linkedWorld) return
   linkedWorld = i
   history.replaceState(null, '', `/${i ? `${WORLDS[i].id}/` : ''}${location.search}`) // the host serves a world's page at /petri/
@@ -233,7 +345,7 @@ function linkTo(pos: number) {
 
 let built = false, rebuildTimer = 0
 
-/** Sizes the canvas to the screen at the current density and lays the worlds out for it. */
+/** Sizes the canvas to the screen and lays the worlds out for it. */
 function fit() {
   const w = Math.max(1, Math.round(canvas.clientWidth * density)), h = Math.max(1, Math.round(canvas.clientHeight * density))
   if (w === canvas.width && h === canvas.height && built) return
@@ -255,7 +367,7 @@ function arrive() {
   if (root.classList.contains('ready')) return
   root.classList.add('ready')
   revealFrom = (performance.now() - clock0) / 1000
-  scroll!.target = start + REST // the first panel rises in as the camera settles
+  scroll!.target = REST + Math.floor(scroll!.pos) // the first panel rises in as the camera settles
   wake()
 }
 
@@ -264,19 +376,19 @@ if (!engine) { // the panels become a plain page, scrolled to a linked world
   if (start) document.querySelector(`#world-${WORLDS[start].id}`)?.closest('.panel')?.scrollIntoView()
 }
 else {
-  scroll!.pos = scroll!.target = start
+  scroll!.pos = scroll!.target = 0 // index 0 of the path: the world the address names
   // Panels are measured to frame each portal, so wait for their real font sizes.
   document.fonts.ready.then(() => new ResizeObserver(fit).observe(canvas))
   residency!.ready.then(arrive)
   setTimeout(arrive, READY_LATEST)
   const counting = setInterval(() => {
-    count.textContent = String(Math.round(engine.progress(start, theme) * 100)).padStart(3, '0')
+    count.textContent = String(Math.round(engine.progress(route.world(Math.floor(scroll!.pos)), theme) * 100)).padStart(3, '0')
     if (root.classList.contains('ready')) clearInterval(counting)
   }, 50)
 
   document.querySelector('#brand')!.addEventListener('click', () => go(0))
   createStories(document.querySelector<HTMLDialogElement>('#case')!, document.querySelector('#panels')!, WORLDS, go)
-  createMenu(document.querySelector<HTMLDialogElement>('#index')!, document.querySelector('#menu')!, () => wrap(Math.floor(scroll!.pos), WORLDS.length), go)
+  createMenu(document.querySelector<HTMLDialogElement>('#index')!, document.querySelector('#menu')!, () => route.world(Math.floor(scroll!.pos)), go)
   const soundButton = document.querySelector<HTMLButtonElement>('#sound')!
   soundButton.addEventListener('click', () => soundButton.setAttribute('aria-pressed', String(sound.toggle())))
   let hovered: Element | null = null
@@ -287,20 +399,40 @@ else {
   }, { passive: true })
   addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return
-    fx.pointer[0] = (e.clientX / innerWidth) * 2 - 1
-    fx.pointer[1] = 1 - (e.clientY / innerHeight) * 2
+    fx.pointer = ndc(e.clientX, e.clientY)
     onStage = e.target === canvas
-    if (reduced) return
+    if (reduced) {
+      if (pointed() !== under) wake()
+      return
+    }
     look.tx = fx.pointer[0]
     look.ty = fx.pointer[1]
     stir()
   }, { passive: true })
   addEventListener('pointerdown', stir, { passive: true })
   addEventListener('keydown', stir)
-  document.documentElement.addEventListener('pointerleave', () => { onStage = false })
-  canvas.addEventListener('click', (e) => { // a click or tap on the portal goes through it
-    if (inPortal((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)) go(wrap(Math.floor(scroll!.pos) + 1, WORLDS.length))
+  document.documentElement.addEventListener('pointerleave', () => {
+    onStage = false
+    wake()
   })
+  canvas.addEventListener('click', (e) => { // a click or tap on an opening goes through it
+    const through = pick(...ndc(e.clientX, e.clientY))
+    if (through >= 0) go(WORLDS[route.world(Math.floor(scroll!.pos))].exits[through].to, through)
+  })
+  // a door's chip in a panel opens the door it names in the scene, so it is clear which item it means
+  const panelsHost = document.querySelector<HTMLElement>('#panels')!
+  for (const [on, off] of [['pointerover', 'pointerout'], ['focusin', 'focusout']]) {
+    panelsHost.addEventListener(on, (e) => {
+      const door = (e.target as Element).closest<HTMLElement>('.door:not(.back)')
+      if (!door) return
+      chip = { world: [...panelsHost.querySelectorAll('.panel')].indexOf(door.closest('.panel')!), exit: Number(door.dataset.exit) }
+      stir()
+    })
+    panelsHost.addEventListener(off, () => {
+      chip = null
+      wake()
+    })
+  }
   addEventListener('hashchange', () => { // a link to another world, followed on this page
     linkedWorld = linked()
     go(linkedWorld)
@@ -310,7 +442,7 @@ else {
     if (!document.hidden) stir()
   })
 
-  if (debug) Object.assign(window, { worlds: { engine, scroll } })
+  if (debug) Object.assign(window, { worlds: { engine, scroll, route } })
 }
 
 // A theme switch paints the new theme first, then spreads it from the button as a widening circle
@@ -338,7 +470,7 @@ themeButton.addEventListener('click', () => {
       showTheme()
       engine.setTheme(next)
     })
-    void swap.finished.finally(() => residency!.settle())
+    void swap.finished.finally(() => residency!.settle(next))
     wake()
   })
 })

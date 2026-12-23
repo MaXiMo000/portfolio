@@ -13,7 +13,9 @@ scope.onmessage = async ({ data: m }) => {
   if (m.op === 'unload') return composer.unload(m.urls)
   try {
     if (m.op === 'load') return scope.postMessage({ id: m.id, result: await composer.load(m.urls) })
-    const bitmap = composer.paint(m.job).transferToImageBitmap()
+    const canvas = composer.paint(m.job)
+    const bitmap = await createImageBitmap(canvas) // not transferToImageBitmap(): Safari uploads what that makes with its alpha divided out
+    canvas.width = canvas.height = 0 // its memory goes at once
     scope.postMessage({ id: m.id, result: bitmap }, [bitmap])
   } catch (e) {
     scope.postMessage({ id: m.id, error: String(e) })

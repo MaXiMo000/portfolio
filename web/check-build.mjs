@@ -10,6 +10,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const DIST = 'dist'
+const UNLINKED = ['tiny-heist'] // projects with no public page to link to yet
 const failures = []
 const ok = (label, cond) => { if (!cond) failures.push(label) }
 
@@ -21,26 +22,32 @@ const html = readFileSync(join(DIST, 'index.html'), 'utf8')
 
 // Every rendered world has its panel in the markup, with somewhere to go, and every file it draws.
 const scenes = readdirSync('src/scenes').filter((f) => f.endsWith('.json'))
-const panels = [...html.matchAll(/<section class="panel"[\s\S]*?<\/section>/g)].map((m) => m[0])
+const scripts = readdirSync(join(DIST, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(DIST, 'assets', f), 'utf8')).join('')
+const panels = [...html.matchAll(/<section class="panel[ "][\s\S]*?<\/section>/g)].map((m) => m[0])
 ok(`one panel per world (${panels.length} panels, ${scenes.length} worlds)`, panels.length === scenes.length)
-panels.forEach((p, i) => {
-  ok(`panel ${i + 1} has a title`, /class="title"/.test(p))
-  ok(`panel ${i + 1} links somewhere`, /<a href="https?:\/\/|<a href="mailto:|<a href="\//.test(p))
-})
+for (const p of panels) {
+  const id = /aria-labelledby="world-([^"]+)"/.exec(p)?.[1]
+  ok(`${id}: panel has a title`, /class="title"/.test(p))
+  ok(`${id}: panel links somewhere`, UNLINKED.includes(id) || /<a href="https?:\/\/|<a href="mailto:|<a href="\//.test(p))
+}
 for (const f of scenes) {
   const id = f.replace(/\.json$/, '')
   const m = JSON.parse(readFileSync(join('src/scenes', f), 'utf8'))
   for (const l of m.layers) {
-    const files = [...Object.values(l.images).flat().map((i) => i.src), ...(l.depth ? [l.depth.src] : []), ...(l.clips ?? []).flatMap((c) => Object.values(c.src))]
-    for (const src of files) ok(`${id}: ${src} shipped`, existsSync(join(DIST, 'worlds', id, src)))
-    // browsers that decode AVIF ask for it in place of every WebP (plates.ts)
-    for (const src of files.filter((f) => f.endsWith('.webp'))) ok(`${id}: ${src} has its AVIF`, existsSync(join(DIST, 'worlds', id, src.replace(/\.webp$/, '.avif'))))
+    const plates = Object.values(l.images).flat().map((i) => i.src)
+    for (const src of [...plates, ...(l.depth ? [l.depth.src] : []), ...(l.clips ?? []).flatMap((c) => Object.values(c.src))]) ok(`${id}: ${src} shipped`, existsSync(join(DIST, 'worlds', id, src)))
+    // browsers that decode AVIF ask for it in place of every plate's WebP (plates.ts)
+    for (const src of plates) ok(`${id}: ${src} has its AVIF`, existsSync(join(DIST, 'worlds', id, src.replace(/\.webp$/, '.avif'))))
   }
   ok(`${id}: portal on a real layer`, m.layers[m.portal.layer] !== undefined)
-  // a portal that lists sharper crops must ship them, or its rim blurs as the dive closes in
-  const portalImages = m.layers[m.portal.layer]?.images ?? {}
-  for (const [theme, list] of Object.entries(portalImages)) {
-    if (m.portal.detail?.length) ok(`${id}: ${theme} portal has its sharper crops`, list.length > 1)
+  // browsers keep these files for good (netlify.toml), so their addresses must change when they do
+  ok(`${id}: files are addressed by their contents`, new RegExp(`\\b${id}["']?:["'\`][0-9a-f]{8}["'\`]`).test(scripts))
+  // an opening that lists sharper crops must ship them, or its rim blurs as the dive closes in
+  for (const p of [m.portal, ...(m.doors ?? [])]) {
+    const crop = new RegExp(`^[a-z]+/[a-z-]+${p.name ? `\\.${p.name}` : ''}\\.x[\\d.]+\\.webp$`)
+    for (const [theme, list] of Object.entries(m.layers[p.layer]?.images ?? {})) {
+      if (p.detail?.length) ok(`${id}: ${theme} ${p.name ?? 'portal'} has its sharper crops`, list.some((i) => crop.test(i.src)))
+    }
   }
 }
 
@@ -63,6 +70,8 @@ const DESTINATIONS = [
   'github.com/MaXiMo000/arcanum', 'maximo000.github.io/firedrill', 'aninest-frontend.onrender.com',
   'maximo000.github.io/invariant', 'maximo000.github.io/carabiner', 'github.com/MaXiMo000/escrow',
   'github.com/MaXiMo000/drift', 'github.com/MaXiMo000/parity', 'github.com/MaXiMo000/playhead',
+  'quiz-app-cp2h.onrender.com', 'github.com/MaXiMo000/toss', 'github.com/MaXiMo000/strata', 'github.com/MaXiMo000/tidewatch',
+  'pypi.org/project/satchel-reader', 'maximo000.github.io/slidelore', 'github.com/MaXiMo000/afterglow',
 ]
 for (const url of DESTINATIONS) ok(`reachable: ${url}`, html.includes(url))
 
@@ -95,8 +104,13 @@ for (const f of scenes.map((f) => f.replace(/\.json$/, '')).filter((id) => id !=
   ok(`${f}: page has its own address`, w.includes(`/${f}/" />`) && w.includes(`og:url" content="`) && !w.includes('og:url" content="https://ritishsaini.tech/"'))
   ok(`${f}: preview image shipped`, w.includes(`/og/${f}.jpg`) && existsSync(join(DIST, 'og', `${f}.jpg`)))
 }
-ok('one index entry per world', (html.match(/class="entry"/g) || []).length === scenes.length)
-ok('one gauge ring per world', (html.match(/class="ring"/g) || []).length === scenes.length)
+ok('one index entry per world', (html.match(/class="(entry|inside)" type="button" data-world=/g) || []).length === scenes.length)
+const pockets = panels.filter((p) => p.startsWith('<section class="panel pocket"')).length
+ok('one gauge ring per main world', (html.match(/class="ring"/g) || []).length === scenes.length - pockets)
+// Every door leads somewhere, and every pocket world can be reached through one.
+const doors = [...html.matchAll(/class="door" type="button" data-world="(\d+)"/g)].map((m) => Number(m[1])) // not the ways back out
+ok('every door leads to a world', doors.every((i) => i >= 0 && i < scenes.length))
+panels.forEach((p, i) => { if (p.startsWith('<section class="panel pocket"')) ok(`pocket world ${i} has a door into it`, doors.includes(i)) })
 
 // The security headers are a deploy artefact; if _headers stops being copied, the site silently
 // loses its CSP and nothing else notices.

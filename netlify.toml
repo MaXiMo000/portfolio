@@ -25,9 +25,15 @@
   to     = "https://cloud.umami.is/api/send"
   status = 200
 
-# Hashed assets are immutable; the HTML never is.
+# Hashed assets are immutable, and so are the worlds' files, whose addresses carry a fingerprint of
+# their contents (web/vite.config.ts); the HTML never is.
 [[headers]]
   for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/worlds/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 

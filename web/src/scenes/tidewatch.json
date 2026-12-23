@@ -1,0 +1,221 @@
+{
+ "portal": {
+  "layer": 3,
+  "z": 0.81,
+  "cx": 0.571762,
+  "cy": 0.475396,
+  "hw": 0.010105,
+  "hh": 0.033666,
+  "r": 0.0,
+  "shape": "rect",
+  "detail": [
+   8.1,
+   3.0,
+   1.3
+  ]
+ },
+ "layers": [
+  {
+   "name": "horizon",
+   "z": 1.54381,
+   "span": [
+    3.84916,
+    1.93882
+   ],
+   "depth": {
+    "src": "horizon.depth.webp",
+    "near": 1.543807,
+    "far": 150.000015
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/horizon.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/horizon.webp",
+      "rect": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "isles",
+   "z": 4.73263,
+   "span": [
+    3.72151,
+    1.88563
+   ],
+   "depth": {
+    "src": "isles.depth.webp",
+    "near": 4.732635,
+    "far": 38.627829
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/isles.webp",
+      "rect": [
+       0.0,
+       0.276305,
+       0.782536,
+       0.476802
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/isles.webp",
+      "rect": [
+       0.127204,
+       0.427092,
+       0.655332,
+       0.326015
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "gateway",
+   "z": 1.0521,
+   "span": [
+    3.93728,
+    1.97553
+   ],
+   "depth": {
+    "src": "gateway.depth.webp",
+    "near": 1.052099,
+    "far": 1.696981
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/gateway.webp",
+      "rect": [
+       0.360119,
+       0.822459,
+       0.317063,
+       0.177541
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/gateway.webp",
+      "rect": [
+       0.360119,
+       0.822459,
+       0.317063,
+       0.177541
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "lighthouse",
+   "z": 0.77154,
+   "span": [
+    4.02,
+    2.01
+   ],
+   "depth": {
+    "src": "lighthouse.depth.webp",
+    "near": 0.771544,
+    "far": 1.011708
+   },
+   "images": {
+    "night": [
+     {
+      "src": "night/lighthouse.webp",
+      "rect": [
+       0.524679,
+       0.325301,
+       0.085309,
+       0.674699
+      ]
+     },
+     {
+      "src": "night/lighthouse.x8.1.webp",
+      "rect": [
+       0.524925,
+       0.325522,
+       0.084683,
+       0.422667
+      ]
+     },
+     {
+      "src": "night/lighthouse.x3.webp",
+      "rect": [
+       0.541445,
+       0.374418,
+       0.060599,
+       0.202004
+      ]
+     },
+     {
+      "src": "night/lighthouse.x1.3.webp",
+      "rect": [
+       0.558624,
+       0.431641,
+       0.02626,
+       0.087524
+      ]
+     }
+    ],
+    "day": [
+     {
+      "src": "day/lighthouse.webp",
+      "rect": [
+       0.524679,
+       0.325301,
+       0.085309,
+       0.674699
+      ]
+     },
+     {
+      "src": "day/lighthouse.x8.1.webp",
+      "rect": [
+       0.524925,
+       0.325522,
+       0.084683,
+       0.422667
+      ]
+     },
+     {
+      "src": "day/lighthouse.x3.webp",
+      "rect": [
+       0.541445,
+       0.374418,
+       0.060599,
+       0.202004
+      ]
+     },
+     {
+      "src": "day/lighthouse.x1.3.webp",
+      "rect": [
+       0.558624,
+       0.431641,
+       0.02626,
+       0.087524
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

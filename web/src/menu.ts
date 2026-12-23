@@ -1,12 +1,14 @@
-// The index: every world in one list, opened from the corner. A native modal dialog, so focus stays
-// inside it, Escape closes it and the page behind is inert.
+// The index: every world in one list, pocket worlds beside their hosts, opened from the corner. A
+// native modal dialog, so focus stays inside it, Escape closes it and the page behind is inert.
 export function createMenu(dialog: HTMLDialogElement, opener: HTMLElement, current: () => number, go: (world: number) => void) {
   const entries = [...dialog.querySelectorAll<HTMLButtonElement>('[data-world]')]
   opener.addEventListener('click', () => {
     const at = current()
-    entries.forEach((b, i) => b.toggleAttribute('aria-current', i === at))
+    const here = entries.find((b) => Number(b.dataset.world) === at)
+    for (const b of entries) b.removeAttribute('aria-current')
+    here?.setAttribute('aria-current', 'location')
     dialog.showModal()
-    entries[at]?.focus()
+    here?.focus()
   })
   dialog.addEventListener('click', (e) => {
     const target = e.target as Element
