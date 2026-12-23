@@ -12,6 +12,8 @@
   --serif: 'Instrument Serif', Georgia, serif;
   --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
   --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --turn: 0.3s linear; /* how fast what the words stand on turns to the other theme */
+  --flip: 0.1s linear 0.1s; /* and the words themselves: halfway through, so that they stay readable */
   color-scheme: dark;
 }
 :root[data-theme='day'] {
@@ -54,6 +56,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   transform: translate3d(0, calc(var(--x) * -26px), 0) scale(calc(1 + var(--x) * 0.1)); /* flies past as the dive begins */
   transform-origin: 30% 100%;
 }
+.panel, .kicker, .kicker .count, .proof, .doors .label { transition: color var(--flip); }
 /* A haze behind the words: the world blurs and dims under them and clears past their edges. */
 .panel::before {
   --f: 72px;
@@ -69,7 +72,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   mask-image: linear-gradient(90deg, transparent, #000 var(--f), #000 calc(100% - var(--f)), transparent), linear-gradient(transparent, #000 var(--f), #000 calc(100% - var(--f)), transparent);
   mask-composite: intersect;
   opacity: calc(var(--a) * (1 - var(--x)));
-  transition: background-color 0.3s;
+  transition: background-color var(--turn);
 }
 /* The world's number, drawn large and hollow behind its title. */
 .panel::after {
@@ -157,7 +160,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   overflow: hidden;
   isolation: isolate;
   transform: translate3d(var(--mx, 0px), var(--my, 0px), 0); /* leans towards a nearby pointer (cursor.ts) */
-  transition: transform 0.35s var(--out), color 0.35s, border-color 0.35s;
+  transition: transform 0.35s var(--out), color var(--flip), border-color var(--turn), background-color var(--turn);
 }
 .links a::before, .links .more::before { /* the accent sweeps in on hover */
   content: '';
@@ -170,6 +173,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   transition: transform 0.45s var(--out);
 }
 .links a:hover, .links a:focus-visible, .links .more { color: #0e0c12; border-color: var(--accent); }
+.links a:hover, .links a:focus-visible { transition-duration: 0.35s; transition-delay: 0s; } /* in step with the sweep */
 .links a:hover::before, .links a:focus-visible::before, .links .more::before { transform: scaleX(1); }
 .links .more { cursor: pointer; } /* the case study leads: filled with the world's colour */
 .links .more:hover::before, .links .more:focus-visible::before { filter: brightness(1.15); }
@@ -197,7 +201,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: border-color 0.3s, background-color 0.3s;
+  transition: border-color var(--turn), background-color var(--turn), color var(--flip);
 }
 .door.back { border-style: solid; border-color: var(--line); }
 .door:hover, .door:focus-visible, .door.on { border-style: solid; border-color: color-mix(in srgb, var(--accent) 45%, var(--ink)); background: color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -320,7 +324,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   border: 1.5px solid var(--ink-2);
   background: var(--veil);
   box-shadow: 0 0 0 2px var(--veil); /* a halo keeps the dot readable over light and dark plates */
-  transition: transform 0.3s var(--out), background-color 0.3s, border-color 0.3s;
+  transition: transform 0.3s var(--out), background-color var(--turn), border-color var(--turn), box-shadow var(--turn);
 }
 .ring:hover::before { transform: scale(1.25); }
 .ring[aria-current]::before { background: var(--accent); border-color: var(--accent); transform: scale(1.4); }
@@ -350,6 +354,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   color: var(--ink);
+  transition: transform 0.35s var(--out), opacity 0.6s, visibility 0.6s, background-color var(--turn), border-color var(--turn), color var(--flip);
 }
 #brand {
   position: fixed;
@@ -394,7 +399,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: transform 0.35s var(--out), border-color 0.3s;
 }
 #controls button:hover { border-color: var(--ink-2); }
 #controls svg { width: 18px; height: 18px; }
@@ -535,23 +539,11 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   font: 500 11.5px/1 var(--mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  transition: opacity 0.6s, visibility 0.6s;
   pointer-events: none;
 }
 #hint::after { content: ''; width: 6px; height: 6px; border: solid; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); animation: nod 1.8s ease-in-out infinite; } /* an arrow down */
 @keyframes nod { 50% { transform: translateY(1px) rotate(45deg); } }
 #hint.gone { opacity: 0; visibility: hidden; }
-
-/* ---- Theme switch (main.ts): the new theme spreads from the button as a widening circle ---- */
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) { animation: reveal 0.9s cubic-bezier(0.7, 0, 0.2, 1); }
-@keyframes reveal {
-  from { clip-path: circle(0 at var(--reveal-x) var(--reveal-y)); }
-  to { clip-path: circle(var(--reveal-r) at var(--reveal-x) var(--reveal-y)); }
-}
-#cursor { view-transition-name: cursor; } /* the cursor stays live through the switch */
-::view-transition-group(cursor), ::view-transition-new(cursor) { animation: none; }
-::view-transition-old(cursor) { display: none; }
 
 /* ---- Cursor (cursor.ts): a dot and a trailing ring that invert what they cross ---- */
 .has-cursor body, .has-cursor a, .has-cursor button { cursor: none; }
@@ -703,7 +695,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
 .flat .story-stats dl { grid-template-columns: 1fr; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ring::before, .ring-label, #hint, #intro, #controls button, .links a, .links a::before, .links .arrow, .entry, .entry::after, .entry .name, .door, .inside { transition: none; }
+  .ring-label, #intro, .links a::before, .links .arrow, .entry, .entry::after, .entry .name, .inside { transition: none; }
+  .ring::before, #hint, #controls button, .links a, .door { transition: color var(--flip), background-color var(--turn), border-color var(--turn); }
   #index[open] .entry, #index[open] .insides, #sound[aria-pressed='true'] path, #case[open] .case > * { animation: none; }
   #hint::after, #intro .name span { animation: none; }
   #theme[aria-busy='true'] svg { animation: none; opacity: 0.5; }

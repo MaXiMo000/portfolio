@@ -43,6 +43,12 @@ export function createPanels(host: HTMLElement, hud: Hud, worlds: World[], route
     if (door) go(Number(door.dataset.world), Number(door.dataset.exit))
   })
 
+  /** Shows a panel, or has the browser skip all that is in it: only the one on screen costs anything when the page changes (a theme switch, a dialog opening). */
+  function show(p: HTMLElement, on: boolean) {
+    p.style.visibility = on ? 'visible' : 'hidden'
+    p.style.contentVisibility = on ? 'visible' : 'hidden'
+  }
+
   const arrived = worlds.map(() => -1), left = worlds.map(() => -1)
   let current = -1, track = -1, zoomText = ''
   const [chapterCount, chapterTitle] = hud.chapter.children as unknown as [HTMLElement, HTMLElement]
@@ -54,13 +60,16 @@ export function createPanels(host: HTMLElement, hud: Hud, worlds: World[], route
   /** For each world, the centre of the largest part of the screen its panel (and a margin) leaves free, in NDC. */
   function aims(): Aim[] {
     const vw = innerWidth, vh = innerHeight
-    return panels.map((p) => {
+    for (const p of panels) p.style.contentVisibility = 'visible' // what is skipped has no size
+    const found = panels.map((p) => {
       const r = p.getBoundingClientRect(), b = { top: r.top - CLEAR, bottom: r.bottom + CLEAR, left: r.left - CLEAR, right: r.right + CLEAR }
       const [x0, y0, x1, y1] = [
         [0, 0, vw, b.top], [0, b.bottom, vw, vh], [0, 0, b.left, vh], [b.right, 0, vw, vh],
       ].sort((m, n) => Math.max(0, n[2] - n[0]) * Math.max(0, n[3] - n[1]) - Math.max(0, m[2] - m[0]) * Math.max(0, m[3] - m[1]))[0]
       return { x: (x0 + x1) / vw - 1, y: 1 - (y0 + y1) / vh }
     })
+    panels.forEach((p, j) => show(p, arrived[j] > 0 && left[j] < 1))
+    return found
   }
 
   /** The place name of panel j, part decoded at progress k (0..1). */
@@ -85,7 +94,7 @@ export function createPanels(host: HTMLElement, hud: Hud, worlds: World[], route
       const p = panels[j], visible = a > 0 && x < 1
       p.style.setProperty('--a', String(a))
       p.style.setProperty('--x', String(x))
-      p.style.visibility = visible ? 'visible' : 'hidden'
+      show(p, visible)
       const inert = a < 0.5 || x > 0.5
       if (inert && !p.inert && p.contains(document.activeElement)) refocus = true
       p.inert = inert

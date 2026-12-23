@@ -12,6 +12,7 @@ export interface Clip {
   src: (string | undefined)[] // by theme
   video: (HTMLVideoElement | null)[]
   gl: (WebGLTexture | null)[]
+  ready: boolean[] // by theme: whether the video has shown a frame, as copying one sooner can hold up the page until it is decoded
   frame: number[] // by theme: the video frame the texture holds, -1 before the first
   since: number[] // by theme: when it began to show (performance.now()), -1 before
   texels: number[]
@@ -23,7 +24,7 @@ export interface Clip {
 export function clipOf({ rect, src }: ClipSource): Clip {
   return {
     rect, src: [src.day, src.night],
-    video: [null, null], gl: [null, null], frame: [-1, -1], since: [-1, -1], texels: [0, 0], feather: 0, seen: -Infinity, again: 0,
+    video: [null, null], gl: [null, null], ready: [false, false], frame: [-1, -1], since: [-1, -1], texels: [0, 0], feather: 0, seen: -Infinity, again: 0,
   }
 }
 
@@ -37,6 +38,8 @@ export function startClip(c: Clip, th: number) {
   v.src = src
   const other = c.video[1 - th]
   if (other) v.currentTime = other.currentTime
+  c.ready[th] = !('requestVideoFrameCallback' in v) // an older browser cannot tell
+  v.requestVideoFrameCallback?.(() => { c.ready[th] = true })
   c.video[th] = v
   return v
 }
@@ -51,6 +54,7 @@ export function stopClip(gl: WebGL2RenderingContext, c: Clip, th: number) {
   }
   gl.deleteTexture(c.gl[th])
   c.video[th] = c.gl[th] = null
+  c.ready[th] = false
   c.frame[th] = c.since[th] = -1
   c.texels[th] = 0
 }
@@ -58,7 +62,7 @@ export function stopClip(gl: WebGL2RenderingContext, c: Clip, th: number) {
 /** Copies a loop's newest frame into its texture, once per new frame. */
 export function uploadFrame(gl: WebGL2RenderingContext, c: Clip, th: number, v: HTMLVideoElement) {
   const frame = Math.floor(v.currentTime * FPS)
-  if (v.readyState < v.HAVE_CURRENT_DATA || frame === c.frame[th]) return
+  if (!c.ready[th] || v.readyState < v.HAVE_CURRENT_DATA || frame === c.frame[th]) return
   const tex = (c.gl[th] ??= gl.createTexture())
   gl.bindTexture(gl.TEXTURE_2D, tex)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v)

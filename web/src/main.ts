@@ -10,14 +10,16 @@ import { createScroll } from './input.ts'
 import { createMenu } from './menu.ts'
 import { createPace } from './pace.ts'
 import { createPanels } from './panels.ts'
-import { loadDepths, pickFormat, preload, setDetail } from './plates.ts'
+import { pickFormat, preload, setDetail } from './plates.ts'
 import { createResidency, type Keep } from './residency.ts'
 import { createRoute } from './route.ts'
 import { createSound } from './sound.ts'
 import { createStories } from './story.ts'
 import { WORLDS, type Theme } from './worlds.ts'
 
-const THEME_FADE = 0.3 // seconds
+const THEME_SPREAD = 0.9 // seconds for a new theme to spread from its button over the whole screen
+const THEME_FADE = 0.3 // or to fade in, where motion is not welcome
+const THEME_WORDS = 0.6 // the share of that still to go when the page's own colours turn
 const REVEAL = 1.8 // seconds for the first view to open
 const READY_LATEST = 12000 // ms: show whatever is painted by then, even if the network is slow
 const MOVES = 0.02 // worlds a second from which the view counts as moving
@@ -25,6 +27,7 @@ const IDLE = 30000 // ms without input before the worlds slow to a hold, to save
 const WARP_OUT = 0.45 // seconds for the lens to shut on a warp to a far world
 const WARP_IN = 0.9 // seconds for it to open again on arrival
 const WARP_LATEST = 8000 // ms: open on whatever is painted by then
+const UPLOADS = { moving: 3, resting: 6 } // ms of a frame that new textures may take while the view moves, and while it rests; while it is dark, all of it
 const RESTING = 1500 // ms at rest before the worlds behind the doors are fetched, so a door opens at once
 const WAIT_AT = 0.85 // how far into a dive the view waits for the world beyond to be painted
 const WAIT_LATEST = 5000 // ms: then it goes on regardless, as that world's words are there already
@@ -49,19 +52,21 @@ const linked = () => {
 const start = linked()
 const route = createRoute(WORLDS, start) // the path the view is on (see route.ts); a world's way in leads back out of it
 
-let theme: Theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'
-const showTheme = () => {
-  root.dataset.theme = theme
-  themeButton.setAttribute('aria-label', theme === 'night' ? 'Switch to day' : 'Switch to night')
+let theme: Theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day' // the one asked for
+let shown = theme // the one on screen, or spreading over it
+let painted: Theme | null = null // the one asked for, once the world on screen is painted in it
+/** Turns the page's own colours, and what the button says, to a theme. */
+const showTheme = (t: Theme) => {
+  root.dataset.theme = t
+  themeButton.setAttribute('aria-label', t === 'night' ? 'Switch to day' : 'Switch to night')
 }
-showTheme()
+showTheme(theme)
 
 // Without WebGL2, or if the worlds fail to load, the panels stay a plain page (see below).
 let engine: Engine | null = null
 try {
   await pickFormat()
-  if ('WebGL2RenderingContext' in window) preload(WORLDS[start].layers, theme, 'portal') // the first world loads alongside the code and depth maps
-  await loadDepths(WORLDS[start].layers) // other worlds' come with their plates (see plates.ts load)
+  if ('WebGL2RenderingContext' in window) preload(WORLDS[start].layers, theme, 'portal') // the first world loads while the engine starts
   engine = createEngine(canvas, WORLDS, route, theme, () => { residency?.relayout(); wake() }) // a lost GPU context came back
 } catch {
   engine = null
@@ -151,7 +156,7 @@ const clock0 = performance.now()
 // `life` speed, which eases to 0 once no one has touched the page for IDLE and back up on input.
 let ambient = 0, life = reduced ? 0 : 1, stirred = clock0
 const look = { x: 0, y: 0, tx: 0, ty: 0 }
-const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, share: 1, light: false, pointer: [0, 0], push: 0, live: !reduced && !lite, hover: -1, turn: gaze?.turn ?? AHEAD, resting: false, instant: reduced }
+const fx: Effects = { time: 0, velocity: 0, reveal: reduced ? 1 : 0, grain: !reduced, share: 1, light: false, pointer: [0, 0], push: 0, live: !reduced && !lite, hover: -1, turn: gaze?.turn ?? AHEAD, resting: false, spare: Infinity, instant: reduced, from: null }
 let onStage = false, under = -1 // whether the mouse is over the scene, and the opening it was on in the last frame
 let chip: { world: number; exit: number } | null = null // the door whose chip in a panel is hovered or focused
 
@@ -234,6 +239,19 @@ function wake() {
   requestAnimationFrame(tick)
 }
 
+/** Has a theme that is painted spread from its button as a widening circle, or fade in where motion is not welcome. */
+function turn(to: Theme) {
+  themeButton.removeAttribute('aria-busy')
+  painted = null
+  if (to === shown) return residency!.settle(to) // switched back before the other showed
+  const b = themeButton.getBoundingClientRect()
+  shown = to
+  engine!.setTheme(to)
+  fx.from = reduced ? null : ndc(b.left + b.width / 2, b.top + b.height / 2)
+  fade = 1
+  sound.chime(to, scroll!.pos)
+}
+
 function tick(now: number) {
   const raw = Math.max(now - last, 0) / 1000, dt = Math.min(raw, 0.05), sc = scroll! // the loop runs only with an engine, so with scroll
   last = now
@@ -249,8 +267,12 @@ function tick(now: number) {
   look.y += (look.ty - look.y) * ease
   if (Math.abs(look.tx - look.x) + Math.abs(look.ty - look.y) > 1e-4) busy = true
   if (fade > 0) {
-    fade = Math.max(0, fade - dt / THEME_FADE)
-    if (fade === 0) residency!.settle(root.dataset.theme as Theme)
+    fade = Math.max(0, fade - dt / (reduced ? THEME_FADE : THEME_SPREAD))
+    if (fade < THEME_WORDS && root.dataset.theme !== shown) showTheme(shown)
+    if (fade === 0) residency!.settle(shown)
+    busy = true
+  } else if (painted) {
+    turn(painted)
     busy = true
   }
   if (revealFrom >= 0 && opened < 1) {
@@ -310,7 +332,9 @@ function tick(now: number) {
   if (now - hoverAt < 400) busy = true // the door's iris is still moving
   fx.push += ((onStage && !reduced ? 1 : 0) - fx.push) * ease
   fx.resting = alive > 0 && still
-  fx.share = pace.frame(raw, Math.abs(sc.velocity) > MOVES, root.classList.contains('ready'))
+  const ready = root.classList.contains('ready')
+  fx.spare = !ready || warp?.to != null ? Infinity : restingSince === now ? UPLOADS.moving : UPLOADS.resting // dark before the first view opens and in the middle of a warp
+  fx.share = pace.frame(raw, Math.abs(sc.velocity) > MOVES, ready)
   fx.light = pace.light
   engine!.render(sc.pos, Math.max(-1, Math.min(1, look.x + bx)), Math.max(-1, Math.min(1, look.y + by)), fade * fade * (3 - 2 * fade), fx)
   keep(k, still)
@@ -445,32 +469,15 @@ else {
   if (debug) Object.assign(window, { worlds: { engine, scroll, route } })
 }
 
-// A theme switch paints the new theme first, then spreads it from the button as a widening circle
-// (or crossfades, where view transitions are missing or motion is not welcome).
+// A theme switch paints the world on screen in the new theme first; the frame loop then turns to it.
 themeButton.addEventListener('click', () => {
   theme = theme === 'night' ? 'day' : 'night'
-  if (!engine) return showTheme()
+  if (!engine) return showTheme(theme)
   const next = theme
-  themeButton.setAttribute('aria-busy', 'true') // turns while the world on screen paints in the new theme
+  themeButton.setAttribute('aria-busy', 'true') // turns meanwhile
   void residency!.switchTo(next).then(() => {
     if (theme !== next) return // switched again meanwhile
-    themeButton.removeAttribute('aria-busy')
-    sound.chime(next, scroll!.pos)
-    if (reduced || !('startViewTransition' in document)) {
-      showTheme()
-      engine.setTheme(next)
-      fade = 1
-      return wake()
-    }
-    const b = themeButton.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
-    root.style.setProperty('--reveal-x', `${x}px`)
-    root.style.setProperty('--reveal-y', `${y}px`)
-    root.style.setProperty('--reveal-r', `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`)
-    const swap = document.startViewTransition(() => {
-      showTheme()
-      engine.setTheme(next)
-    })
-    void swap.finished.finally(() => residency!.settle(next))
+    painted = next
     wake()
   })
 })

@@ -11,13 +11,14 @@ import {
   type Aim, type Frame, type Geom, type Rect, type Span, type View, type Way,
 } from './camera.ts'
 import { clipOf, startClip, stopClip, uploadFrame, type Clip } from './clips.ts'
+import type { Pixels } from './compose.ts'
 import { createMotes, type MoteView } from './motes.ts'
 import { takeDepth } from './plates.ts'
 import { createPost } from './post.ts'
 import { createProgram, type Uniforms } from './program.ts'
 import type { Route } from './route.ts'
 import { FS, GONE, GRID, LEVELS, MAX_EXITS, VS, holeDistance } from './shader.ts'
-import { free, textureSize, uploadTexture } from './textures.ts'
+import { textureSize, uploadTexture } from './textures.ts'
 import type { Layer, Painter, Portal, Theme, World } from './worlds.ts'
 
 const MAX_DEPTH = 6
@@ -55,6 +56,8 @@ const BLUR_DIVE = 0.012
 const MAX_BLUR = 4 // in mip levels
 const MOTE_DEPTH = 2 // motes and loops are drawn this many portals deep; past that they are under a pixel
 const LEAVE = 0.25 // how soon a foreground point still in view near the end of a dive fades: whole at twice the handoff's distance from the opening
+const SPREAD_EDGE = 0.25 // how wide the soft edge of a spreading theme is, in canvas heights
+const TURN = 300 // ms a world takes to turn to a theme that has spread before it was painted in it
 const CLIP_FADE = 400 // ms a loop takes to fade in over its still once it plays
 const CLIP_IDLE = 1000 // ms a loop may go unseen before it pauses
 const REPLAY = 1000 // ms before a paused loop on screen is played again, as the browser may refuse
@@ -110,6 +113,7 @@ interface Scene {
   exits: Opening[]
   far: number
   released: number[] // by theme: how often its textures were freed
+  turned: number // since when (performance.now()) it is painted in the current theme: until then it shows in the previous one, if it is painted in that
   laidOut: number // the layout version its textures were last laid out for
 }
 
@@ -127,21 +131,23 @@ export interface Engine {
    * `crops` (-1 for none).
    */
   stale(i: number, theme: Theme, sharpness: number, crops: number): boolean
-  /** Paints one of those stale textures; false once none is left (or the GPU context is lost). */
+  /** Paints one of those stale textures, or uploads a depth map that comes before them; false once none is left (or the GPU context is lost). */
   paint(i: number, theme: Theme, sharpness: number, crops: number): Promise<boolean>
   /** Frees what world i holds for a theme beyond that sharpness and those crops. */
   trim(i: number, theme: Theme, sharpness: number, crops: number): void
-  /** Frees world i's textures for a theme, and its depth maps once it has none in either. */
+  /** Frees world i's textures for a theme. */
   release(i: number, theme: Theme): void
-  /** Whether world i holds its depth maps, so that a load need not fetch them. */
-  shaped(i: number): boolean
+  /** Frees world i's depth maps, once it shows in neither theme. */
+  flatten(i: number): void
+  /** The layers of world i whose depth maps it does not hold, for a load to fetch. */
+  shapeless(i: number): Layer[]
   /** Draws scroll position u (in worlds; whole numbers are world starts). Unpainted plates are skipped. */
   render(u: number, lookX: number, lookY: number, fade: number, fx: Effects): void
   /** How far scroll position u has zoomed in along the path since its index 0, as a log-scale. */
   zoomAt(u: number): number
   /** The share of world i's plates, and of the crops around its portal, painted for a theme. */
   progress(i: number, theme: Theme): number
-  /** Whether every plate of world i shows something in the current theme. */
+  /** Whether every plate of world i shows something, in the current theme or until then in the previous one. */
   painted(i: number): boolean
   /** Where each opening of the world on screen (by exit, the portal first) was in the last frame. */
   doors(): readonly PortalOnScreen[]
@@ -149,8 +155,10 @@ export interface Engine {
   turnTo(i: number, e: number): Aim
   /** How fast the last frame was zooming, as a log-scale per second. */
   speed(): number
-  /** Shows a theme; render's `fade` is then the share of the old theme still showing. */
+  /** Shows a theme; render's `fade` is then the share of the previous one still showing. */
   setTheme(theme: Theme): void
+  /** The view does not need the previous theme any more: each world lets go of it once it shows in the current one. */
+  settle(): void
   /** Renders u with no look or fade and returns the pixels, for checking seams. */
   snapshot(u: number): Uint8Array
   /** Estimated GPU memory held by textures, in MB. */
@@ -171,9 +179,11 @@ export interface Effects {
   hover: number // the opening of the world on screen under the pointer (by exit), or -1
   turn: Aim // how far the lens looks aside at rest, towards an opening (see camera.ts viewAt)
   resting: boolean // the view rests: now and then a light runs round its doors
+  spare: number // ms of a frame that uploads may take: Infinity while nothing moves
   instant: boolean // openings open and the camera turns at once, where motion is not welcome
+  from: [number, number] | null // where a new theme spreads from as a widening circle, in NDC; without one it fades in everywhere at once
 }
-const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false, share: 1, light: false, pointer: [0, 0], push: 0, live: false, hover: -1, turn: AHEAD, resting: false, instant: true }
+const STILL: Effects = { time: 0, velocity: 0, reveal: 1, grain: false, share: 1, light: false, pointer: [0, 0], push: 0, live: false, hover: -1, turn: AHEAD, resting: false, spare: 0, instant: true, from: null }
 
 /** An opening on screen: centre and half size in NDC (y up), and its place among the world's openings from left to right, which holds while the view sways. */
 export interface PortalOnScreen { x: number; y: number; rx: number; ry: number; ellipse: boolean; order: number }
@@ -213,7 +223,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
         color: [(rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255],
       }
     })
-    return { plates, exits, far: Math.max(...plates.map((p) => p.far)), released: [0, 0], laidOut: -1 }
+    return { plates, exits, far: Math.max(...plates.map((p) => p.far)), released: [0, 0], turned: -Infinity, laidOut: -1 }
   })
 
   let prog: WebGLProgram, loc: Uniforms, vao: WebGLVertexArrayObject
@@ -228,24 +238,11 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
   const leaned = new Float32Array(MAX_EXITS) // how far the camera leans into each
   const top = { i: -1, k: NaN, e: 0, from: -1, since: 0 } // the world on top, the opening it dives through, and the one it turned from
   let restFrom = 0 // when (in Effects.time) the view last came to rest
-  let active = themeIndex(theme), previous = active, fade = 0, lost = false
-
-  /** A texture of `h` rows of a depth map from row `y` on; without one, a single flat texel for plates that have none. */
-  function depthTexture(map: ImageBitmap | null, y = 0, w = 1, h = 1) {
-    const t = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, t)
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y)
-    if (map) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, map)
-    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(2))
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR) // it has no mipmaps
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    return t
-  }
+  let active = themeIndex(theme), previous = 1 - active, fade = 0, lost = false
+  let settled = true // whether nothing is left of the previous theme but what worlds still show
 
   function init() {
-    ;({ prog, loc } = createProgram(gl, VS, FS, ['a_pos'], ['cells', 'levels', 'tex', 'feather', 'org', 's', 'ray', 'f', 'shift', 'pixel', 'depth', 'd', 'mesh', 'exact', 'a', 'b', 'mix', 'mode', 'holes', 'radii', 'count', 'front', 'corners', 'alpha', 'fade', 'aspect', 'focus', 'gleam', 'line', 'near']))
+    ;({ prog, loc } = createProgram(gl, VS, FS, ['a_pos'], ['cells', 'levels', 'tex', 'feather', 'org', 's', 'ray', 'f', 'shift', 'pixel', 'depth', 'd', 'mesh', 'exact', 'a', 'b', 'mix', 'spread', 'mode', 'holes', 'radii', 'count', 'front', 'corners', 'alpha', 'fade', 'aspect', 'focus', 'gleam', 'line', 'near']))
     gl.useProgram(prog)
     gl.uniform1i(loc.d, 0)
     gl.uniform1i(loc.mesh, 1)
@@ -261,12 +258,16 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 
-    flatDepth = depthTexture(null)
+    flatDepth = gl.createTexture() // a single texel, all zeros, for plates that have no depth map
+    gl.bindTexture(gl.TEXTURE_2D, flatDepth)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8, 1, 1)
     gl.clearColor(0.043, 0.043, 0.063, 1)
     gl.depthFunc(gl.LEQUAL)
     post.init()
     motes.init()
     for (const sc of scenes) {
+      sc.released = sc.released.map((r) => r + 1) // an upload that was under way when the context was lost is void
+      sc.turned = -Infinity
       for (const p of sc.plates) {
         if (p.depth) p.depth.gl = p.depth.mesh = null // uploaded with the world's textures (see paintNext)
         for (const t of p.textures) { t.gl = [null, null]; t.shown = [null, null]; t.painted = [-1, -1]; t.sharpness = [0, 0]; t.texels = [0, 0] }
@@ -340,55 +341,58 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
   async function paintNext(i: number, th: number, sharpness: number, crops: number) {
     if (lost) return false
     layOut(i)
-    const sc = scenes[i]
-    for (const { depth } of sc.plates) { // a plate is drawn as its depth map shapes it, so that comes first
-      if (!depth || depth.gl) continue
-      const map = takeDepth(depth.url)
-      if (!map) throw new Error(`${depth.url} is not loaded`)
-      const rows = Math.ceil((map.height - 1) / (GRID + 1)) // the mesh's points come below it, one row for every GRID of its own
-      depth.w = map.width
-      depth.h = map.height - rows
-      depth.gl = depthTexture(map, 0, depth.w, depth.h)
-      depth.mesh = depthTexture(map, depth.h, Math.ceil(depth.w / GRID), rows)
-      map.close()
+    const sc = scenes[i], released = sc.released[th]
+    const upload = (pixels: Pixels, isDepth: boolean) => uploadTexture(gl, pixels, isDepth, () => spare, () => !lost && sc.released[th] === released)
+    const flat = sc.plates.find((p) => p.depth && !p.depth.gl)?.depth
+    if (flat) { // a plate is drawn as its depth map shapes it, so those come first
+      const data = takeDepth(flat.url)
+      if (!data) throw new Error(`${flat.url} is not loaded`)
+      const map = await upload(data.map, true), mesh = await upload(data.mesh, true)
+      if (map && mesh) Object.assign(flat, { w: data.map.w, h: data.map.h, gl: map, mesh })
+      else gl.deleteTexture(map)
+      return !lost
     }
     const most = Math.max(...sc.plates.map((p) => p.textures.length))
     for (let k = 0; k < most; k++) {
       for (const p of sc.plates) {
         const t = p.textures[k]
         if (!t || !isWanted(t, sharpness, crops) || !isStale(t, th, sharpness)) continue
-        const want = t.want, at = version, released = sc.released[th], theme = THEME_NAMES[th], share = shareOf(t, sharpness)
+        const want = t.want, at = version, theme = THEME_NAMES[th], share = shareOf(t, sharpness)
         // no sharper than the images it is painted from (they are decoded while this runs)
         const density = Math.min(want.density * share, p.density?.(want.rect, theme) ?? Infinity)
         const [w, h] = textureSize(want.rect, density, maxTexture, p.aspect)
-        const pixels = await p.paint(want.rect, w, h, theme)
-        if (lost || sc.released[th] !== released) {
-          free(pixels)
-          return !lost
-        }
-        uploadTexture(gl, (t.gl[th] ??= gl.createTexture()), pixels)
+        const tex = await upload(await p.paint(want.rect, w, h, theme, spare === Infinity), false)
+        if (!tex) return !lost
+        gl.deleteTexture(t.gl[th]) // what it held showed until now
+        t.gl[th] = tex
         t.texels[th] = w * h
         t.shown[th] = { ...want, density }
         t.painted[th] = at // if the layout changed meanwhile, it shows what it holds and is painted again
         t.sharpness[th] = share
+        if (th === active && sc.turned === Infinity && has(i, th)) sc.turned = performance.now()
         return true
       }
     }
     return false
   }
 
-  /** Frees world i's textures for one theme, and its depth maps with the other's; they are painted again when needed. */
+  /** Frees world i's textures for one theme; they are painted again when needed. */
   function release(i: number, th: number) {
     scenes[i].released[th]++
-    const bare = !scenes[i].plates.some((p) => p.textures.some((t) => t.gl[1 - th])) // the maps come and go for the whole world, as they load (see shaped)
+    if (th === previous) scenes[i].turned = -Infinity
     for (const p of scenes[i].plates) {
       for (const t of p.textures) drop(t, th)
       for (const c of p.clips) stopClip(gl, c, th)
-      if (p.depth && bare) {
-        gl.deleteTexture(p.depth.gl)
-        gl.deleteTexture(p.depth.mesh)
-        p.depth.gl = p.depth.mesh = null
-      }
+    }
+  }
+
+  /** Frees world i's depth maps; they are uploaded again when needed. */
+  function flatten(i: number) {
+    for (const { depth } of scenes[i].plates) {
+      if (!depth) continue
+      gl.deleteTexture(depth.gl)
+      gl.deleteTexture(depth.mesh)
+      depth.gl = depth.mesh = null
     }
   }
 
@@ -416,7 +420,9 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
   }))
   const other: View = { x: 0, y: 0, z: 0, u: 0, v: 0 }, further: View = { x: 0, y: 0, z: 0, u: 0, v: 0 }
   let dive = 0, lastSpeed = 0 // the root world's dive progress, and how fast it zooms
-  let live = false, now = 0 // whether loops play this frame, and its time (performance.now())
+  let live = false, instant = false, now = 0 // whether loops play this frame, whether worlds open and turn at once, and its time (performance.now())
+  let spare = Infinity // ms of a frame that uploads may take: all of it until the first frame is drawn
+  let even = 0 // the share of the previous theme that shows everywhere alike
   const lens = { center: [0.5, 0.5] as [number, number], streak: 0, taps: STREAK_TAPS, fringe: 0, bloom: 0, threshold: 1, vignette: 0, grain: 0, seed: 0, reveal: 1, exposure: 1 }
   const boxes: Box[] = Array.from({ length: MAX_DEPTH + 1 }, box) // per depth: the part of the screen its world shows in
   Object.assign(boxes[0], { x0: -1, y0: -1, x1: 1, y1: 1 })
@@ -548,45 +554,66 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
     if (cut.n) bindPlate(p, F)
   }
 
-  /** Puts a texture that covers rect r of the plate at level n, with the previous theme's, mid theme fade. */
-  function setLevel(n: number, r: Rect, feather: number, now: WebGLTexture | null, old: WebGLTexture | null) {
+  /** Puts a theme's texture that covers rect r of the plate at its level n. */
+  function setLevel(th: number, n: number, r: Rect, feather: number, texture: WebGLTexture | null) {
+    if (th === previous) n += LEVELS
     rects[4 * n] = r.x
     rects[4 * n + 1] = r.y
     rects[4 * n + 2] = r.w
     rects[4 * n + 3] = r.h
     feathers[n] = feather
-    bind(2 + n, now)
-    if (fade > 0) bind(2 + LEVELS + n, old ?? now)
+    bind(2 + n, texture)
   }
 
-  /** Draws part b of the plate with n levels of textures, showing by share `alpha`. */
-  function drawLevels(b: Box, n: number, alpha: number, map: DepthMap | null) {
-    gl.uniform1i(loc.levels, n)
+  /** Draws part b of the plate with so many levels of the current theme's textures and of the previous one's, showing by share `alpha`. */
+  function drawLevels(b: Box, now: number, old: number, alpha: number, map: DepthMap | null) {
+    gl.uniform2i(loc.levels, now, old)
     gl.uniform4fv(loc.tex, rects)
     gl.uniform1fv(loc.feather, feathers)
     gl.uniform1f(loc.alpha, alpha)
     draw(b, cut.n ? 1 : 0, map)
   }
 
-  /** Draws a plate's loops over it, each once it has a frame (and, mid theme fade, the old theme's too). */
-  function drawClips(p: Plate) {
+  /** Draws a plate's loops for a theme over it, each once it has a frame. */
+  function drawClips(p: Plate, th: number) {
     for (const c of p.clips) {
       if (!onScreen(c.rect)) continue
       c.seen = now
-      const v = c.video[active] ?? (live ? startClip(c, active) : null)
+      const v = c.video[th] ?? (live && th === active ? startClip(c, th) : null)
       if (!v) continue
       if (live && v.paused && now >= c.again) {
         c.again = now + REPLAY
         v.play().catch(() => {}) // refused (a phone saving power, say): the still stays
       }
-      uploadFrame(gl, c, active, v)
-      const old = c.video[previous]
-      if (fade > 0 && old) uploadFrame(gl, c, previous, old)
-      if (c.frame[active] < 0 || (fade > 0 && c.frame[previous] < 0)) continue
-      if (c.since[active] < 0) c.since[active] = now
-      setLevel(0, c.rect, c.feather, c.gl[active], c.gl[previous])
-      drawLevels(part, 1, smooth(0, CLIP_FADE, now - c.since[active]), p.depth)
+      uploadFrame(gl, c, th, v)
+      if (c.frame[th] < 0) continue
+      if (c.since[th] < 0) c.since[th] = now
+      setLevel(th, 0, c.rect, c.feather, c.gl[th])
+      drawLevels(part, th === active ? 1 : 0, th === active ? 0 : 1, smooth(0, CLIP_FADE, now - c.since[th]), p.depth)
     }
+  }
+
+  /** How much of the previous theme a world still shows, even where the current one has spread. */
+  const lag = (sc: Scene) => (sc.turned === Infinity ? 1 : instant ? 0 : 1 - smooth(0, TURN, now - sc.turned))
+
+  /**
+   * Binds a theme's textures for the part of a plate that is on screen, from the coarsest to the sharpest,
+   * and returns how many. Those a sharper one hides are left out, and so are those sharper than the
+   * screen can show, where the plate is `tall` pixels high.
+   */
+  function setLevels(chain: Texture[], th: number, tall: number) {
+    let first = 0, last = chain.length - 1, levels = 0
+    for (let n = last; n > 0; n--) {
+      const c = chain[n].shown[th]
+      if (c && holds(c, seen)) { first = n; break }
+    }
+    for (let n = first; n < last; n++) if ((chain[n].shown[th]?.density ?? 0) >= AMPLE * tall) last = n
+    for (let n = first; n <= last; n++) {
+      const c = chain[n].shown[th]
+      if (levels && last - n > LEVELS - 2) continue // one of those between the coarsest and the sharpest, which are enough
+      if (c && (!levels || onScreen(c.rect))) setLevel(th, levels, c.rect, levels++ ? c.feather : 0, chain[n].gl[th]) // the coarsest goes on past its edges
+    }
+    return levels
   }
 
   /** How far off a point at depth z of a foreground plate is once it has faded, with the opening behind it at depth zp. */
@@ -594,10 +621,9 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
 
   /**
    * Draws the part of plate p that shows in part `on` of the screen, on the way through opening `exit`
-   * (at depth zFocus), with its textures from the coarsest to the sharpest. Those a sharper one hides
-   * are left out, and so are those sharper than the screen can show.
+   * (at depth zFocus), with share `late` of it still in the previous theme.
    */
-  function drawPlate(p: Plate, F: Frame, on: Box, zFocus: number, front: boolean, clips: boolean, exit: number) {
+  function drawPlate(p: Plate, F: Frame, on: Box, zFocus: number, front: boolean, clips: boolean, exit: number, late: number) {
     if (!bindPlate(p, F)) return
     const map = p.depth, w = cam.z - F.z
     nearest = w + F.s * p.z
@@ -613,29 +639,22 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
     seen.y1 = Math.min(seen.y1, p.drawn.y1)
     if (seen.x0 >= seen.x1 || seen.y0 >= seen.y1) return // nothing of it is in view
     const chain = p.chains[exit] ?? [] // none before the world is first laid out
-    let first = 0, last = chain.length - 1
-    for (let n = last; n > 0; n--) {
-      const c = chain[n].shown[active]
-      if (c && holds(c, seen)) { first = n; break }
-    }
-    for (let n = first; n < last; n++) if ((chain[n].shown[active]?.density ?? 0) >= AMPLE * tall) last = n
     if (map) {
       const across = (seen.x1 - seen.x0) * map.w, down = (seen.y1 - seen.y0) * map.h
       step = GRID
       while (step * tall < CELL * map.h || across * down > CELLS * step * step || across > (ACROSS - 2 * OFF - 2) * step) step *= 2
       startDepth(p, F)
     }
-    let levels = 0
-    for (let n = first; n <= last; n++) {
-      const c = chain[n].shown[active]
-      if (levels && last - n > LEVELS - 2) continue // one of those between the coarsest and the sharpest, which are enough
-      if (c && (!levels || onScreen(c.rect))) setLevel(levels, c.rect, levels++ ? c.feather : 0, chain[n].gl[active], chain[n].gl[previous]) // the coarsest goes on past its edges
-    }
-    if (map) gl.uniform1f(loc.near, nearest)
-    if (levels) drawLevels(seen, levels, 1, map)
-    if (clips && chain[0]?.shown[active]) {
-      if (map) gl.uniform1f(loc.near, nearest * (1 + CLIP_NUDGE))
-      drawClips(p)
+    const levels = late < 1 ? setLevels(chain, active, tall) : 0, old = late > 0 || fade > 0 ? setLevels(chain, previous, tall) : 0
+    if (levels || old) {
+      gl.uniform1f(loc.mix, !old ? -1 : levels ? Math.max(even, late) : 1)
+      if (map) gl.uniform1f(loc.near, nearest)
+      drawLevels(seen, levels, old, 1, map)
+      if (clips) {
+        if (map) gl.uniform1f(loc.near, nearest * (1 + CLIP_NUDGE))
+        if (old) drawClips(p, previous)
+        if (levels) drawClips(p, active)
+      }
     }
     gl.disable(gl.DEPTH_TEST)
   }
@@ -653,7 +672,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
     v.shift[0] = cam.u
     v.shift[1] = cam.v
     v.px = rows / 2
-    v.mix = fade
+    v.mix = Math.max(fade, lag(scenes[i]))
     v.life = depth === 0 ? 1 - smooth(0.88, 1, dive) : 1 // the root world's motes leave before its handoff
     motes.draw(i, from, to, v, THEME_NAMES[active], THEME_NAMES[previous])
     gl.useProgram(prog)
@@ -662,7 +681,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
   }
 
   const holes = new Float32Array(MAX_EXITS * 4), radii = new Float32Array(MAX_EXITS * 2)
-  const rects = new Float32Array(LEVELS * 4), feathers = new Float32Array(LEVELS) // where each level of the plate being drawn is on it, and how it fades in
+  const rects = new Float32Array(2 * LEVELS * 4), feathers = new Float32Array(2 * LEVELS) // where each level of the plate being drawn is on it, and how it fades in: the current theme's, then the previous one's
 
   /** Cuts n openings of world i (exits e[0..n), each opened by share o[h]) in the plate they share. */
   function setHoles(i: number, e: Int32Array, o: Float32Array, n: number) {
@@ -688,10 +707,23 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
     gl.uniform2f(loc.corners, r, q.shape === 'arch' ? 0 : r)
   }
 
-  /** Whether every plate of world i shows something in the current theme. */
-  function painted(i: number) {
-    for (const p of scenes[i].plates) if (!p.textures[0]?.shown[active]) return false
+  /** Whether every plate of world i has something to show in a theme. */
+  function has(i: number, th: number) {
+    for (const p of scenes[i].plates) if (!p.textures[0]?.shown[th]) return false
     return true
+  }
+  const painted = (i: number) => has(i, active) || has(i, previous)
+
+  /** Lets go of what is left of the previous theme, a world a frame where they turn one by one, once each has turned to the current one. */
+  function letGo() {
+    settled = true
+    for (let i = 0; i < scenes.length; i++) {
+      if (!scenes[i].plates.some((p) => p.textures.some((t) => t.gl[previous]))) continue
+      settled = false
+      if (lag(scenes[i]) > 0) continue
+      release(i, previous)
+      if (!instant) return
+    }
   }
 
   /** Writes (inc) or erases (dec) opening e of world i on the stencil, at its plate's plane. */
@@ -743,7 +775,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
   function drawWorld(i: number, k: number | null, F: Frame, level: number, depth: number) {
     const sc = scenes[i], x = worlds[i].exits
     if (!enter(F, sc.far)) return
-    const clips = depth <= MOTE_DEPTH, on = boxes[depth]
+    const clips = depth <= MOTE_DEPTH, on = boxes[depth], late = lag(sc)
     const te = k === null ? -1 : route.exit(k), main = te < 0 ? 0 : te
     const at = shown[depth]
     at.n = 0
@@ -797,7 +829,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
       }
       setHoles(i, cut.e, cut.o, cut.n)
       if (wide && j < tl) setFront(sc.exits[te].portal, sc.plates[tl], F, g.zp)
-      drawPlate(p, F, on, g.zp, front, clips, main)
+      drawPlate(p, F, on, g.zp, front, clips, main, late)
       gl.uniform4f(loc.front, 0, 0, 0, 0)
       if (depth === 0) for (let e = 0; e < x.length; e++) if (lit[e] > 0 && sc.exits[e].layer === j) gleam(i, e, F, moteView.time)
     }
@@ -845,6 +877,8 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
   function render(u: number, lookX: number, lookY: number, fadeShare: number, fx: Effects) {
     fade = fadeShare
     live = fx.live
+    instant = fx.instant
+    spare = fx.spare
     const before = now
     now = performance.now()
     const dt = Math.min(Math.max(now - before, 0), 100) / 1000
@@ -887,7 +921,7 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
       s.ry = ge.b / (vt * w)
     }
     if (lost) return
-    const night = active ? 1 - fade : fade
+    const night = smooth(0.6, 1, active ? 1 - fade : fade) // the night's lens would have what still shows by day glare
     lens.streak = Math.min(speed * STREAK, MAX_STREAK)
     const v = moteView
     v.time = fx.time
@@ -906,7 +940,12 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA) // textures are premultiplied
     gl.enable(gl.STENCIL_TEST)
-    gl.uniform1f(loc.mix, fade)
+    if (!settled) letGo()
+    even = fx.from ? 0 : fade
+    if (fade > 0 && fx.from) {
+      const x = ((fx.from[0] + 1) / 2) * cols, y = ((fx.from[1] + 1) / 2) * rows, soft = SPREAD_EDGE * rows
+      gl.uniform4f(loc.spread, x, y, (1 - fade) * (Math.hypot(Math.max(x, cols - x), Math.max(y, rows - y)) + soft), soft)
+    } else gl.uniform4f(loc.spread, 0, 0, 0, 0)
     gl.uniform1i(loc.exact, fx.light ? 0 : 1)
     gl.uniform1f(loc.line, GLEAM_LINE * rows)
     focus(k, t, speed)
@@ -956,7 +995,8 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
       for (const p of scenes[i].plates) for (const x of p.textures) if (!isWanted(x, sharpness, crops) && x.gl[themeIndex(t)]) drop(x, themeIndex(t))
     },
     release: (i, t) => release(i, themeIndex(t)),
-    shaped: (i) => scenes[i].plates.every((p) => !p.depth || p.depth.gl),
+    flatten,
+    shapeless: (i) => worlds[i].layers.filter((_, j) => scenes[i].plates[j].depth?.gl === null),
     render,
     zoomAt,
     painted,
@@ -970,9 +1010,12 @@ export function createEngine(canvas: HTMLCanvasElement, worlds: World[], route: 
       return all ? done / all : 0
     },
     setTheme(t) {
-      previous = active
       active = themeIndex(t)
+      previous = 1 - active
+      settled = true
+      scenes.forEach((sc, i) => { sc.turned = has(i, active) || !has(i, previous) ? -Infinity : Infinity })
     },
+    settle: () => { settled = false },
     snapshot(u) {
       render(u, 0, 0, 0, STILL)
       const px = new Uint8Array(width * height * 4)

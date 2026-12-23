@@ -3,7 +3,8 @@
 // Images are decoded only while their textures are painted, then let go. Decoding and drawing
 // happen in a worker (see compose.ts) wherever the browser can draw there.
 import type { Span } from './camera.ts'
-import { createComposer, download, type Box, type Job, type Reply, type Request } from './compose.ts'
+import { createComposer, readDepth, type Box, type Depth, type Job, type Pixels, type Reply, type Request } from './compose.ts'
+import { free } from './textures.ts'
 import type { Layer, Portal, Theme } from './worlds.ts'
 
 interface Image { src: string; rect: Box }
@@ -28,14 +29,15 @@ interface Backend {
   preload(urls: string[]): void
   load(urls: string[]): Promise<[string, number][]>
   unload(urls: string[]): void
-  paint(job: Job): Promise<ImageBitmap | HTMLCanvasElement>
+  paint(job: Job): Promise<Pixels>
+  depth(url: string): Promise<Depth>
 }
 
 /** Paints on this thread, through one canvas that each paint reuses. */
 function here(): Backend {
   const canvas = document.createElement('canvas')
   const c = createComposer((w, h) => Object.assign(canvas, { width: w, height: h })) // resizing also clears it
-  return { preload: c.preload, load: c.load, unload: c.unload, paint: async (job) => c.paint(job) }
+  return { preload: c.preload, load: c.load, unload: c.unload, paint: async (job) => ({ w: job.w, h: job.h, strips: [c.paint(job)] }), depth: readDepth }
 }
 
 /** Paints in a worker; if the worker cannot run, everything it was asked fails and painting moves here. */
@@ -63,13 +65,14 @@ function worker(): Backend {
     load: (urls) => ask({ op: 'load', id: next++, urls }),
     unload: (urls) => w.postMessage({ op: 'unload', urls } satisfies Request),
     paint: (job) => ask({ op: 'paint', id: next++, job }),
+    depth: (url) => ask({ op: 'depth', id: next++, url }),
   }
 }
 
 let painter: Backend | null = null // made on first use, so the worlds' data also loads where there is no page (the build, tests)
 const paints = () => (painter ??= typeof OffscreenCanvas === 'function' && typeof Worker === 'function' ? worker() : here())
 const heights = new Map<string, number>() // of every image decoded so far, for how sharp a texture can be
-const depths = new Map<string, ImageBitmap>()
+const depths = new Map<string, Depth>()
 
 // Every plate ships as WebP and as a smaller AVIF; the AVIF is used wherever it decodes.
 let avif = false
@@ -134,7 +137,7 @@ export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Porta
         }
         return best || Infinity
       },
-      paint: (r, w, h, theme) => paints().paint({ images: pick(theme).map((im) => ({ url: url(im.src), rect: im.rect })), r, w, h }),
+      paint: (r, w, h, theme, fast) => paints().paint({ images: pick(theme).map((im) => ({ url: url(im.src), rect: im.rect })), r, w, h, fast }),
     }
   })
   return { layers, portal: m.portal, doors: (m.doors ?? []).map(({ name, ...portal }) => ({ name, portal })) }
@@ -142,14 +145,15 @@ export function scene(id: string, m: Manifest): { layers: Layer[]; portal: Porta
 
 const urlsOf = (layers: Layer[], theme: Theme, crops: string) => layers.flatMap((l) => l.images?.(theme, crops) ?? [])
 
-/** Decodes what these layers draw for a theme, with the crops around the opening named `crops` ('' for none), and their depth maps unless they are `shaped` already. */
-export async function load(layers: Layer[], theme: Theme, crops: string, shaped: boolean) {
-  const [images] = await Promise.all([paints().load(urlsOf(layers, theme, crops)), shaped || loadDepths(layers)])
+/** Decodes what these layers draw for a theme, with the crops around the opening named `crops` ('' for none), and the depth maps of the `shapeless` ones. */
+export async function load(layers: Layer[], theme: Theme, crops: string, shapeless: Layer[]) {
+  const [images] = await Promise.all([paints().load(urlsOf(layers, theme, crops)), loadDepths(shapeless)])
   for (const [u, h] of images) heights.set(u, h)
 }
 
-/** Starts fetching what these layers draw for a theme now, for the first load() to take. */
+/** Starts fetching what these layers draw for a theme and their depth maps now, for the first load() to take. */
 export function preload(layers: Layer[], theme: Theme, crops: string) {
+  loadDepths(layers, readDepth).catch(() => {}) // on this thread, while the worker still starts; a failure surfaces when a load takes them
   paints().preload(urlsOf(layers, theme, crops))
 }
 
@@ -160,14 +164,14 @@ export function unload(layers: Layer[], theme: Theme, crops: string) {
 
 const depthLoads = new Map<string, Promise<void>>()
 
-/** Decodes these layers' depth maps, each held until it is taken or dropped; they are data, so they skip colour management. */
-export async function loadDepths(layers: Layer[]) {
+/** Decodes these layers' depth maps, each held until it is taken or dropped. */
+async function loadDepths(layers: Layer[], read = paints().depth) {
   await Promise.all(layers.flatMap((l) => (l.depth ? [l.depth.url] : [])).map((u) => {
     let loading = depthLoads.get(u)
     if (!loading) {
-      loading = download(u).then((blob) => createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((b) => {
-        if (depthLoads.get(u) === loading) depths.set(u, b)
-        else b.close() // dropped meanwhile
+      loading = read(u).then((d) => {
+        if (depthLoads.get(u) === loading) depths.set(u, d)
+        else close(d) // dropped meanwhile
       })
       depthLoads.set(u, loading)
       loading.catch(() => depthLoads.delete(u)) // fetched afresh on the retry
@@ -176,7 +180,12 @@ export async function loadDepths(layers: Layer[]) {
   }))
 }
 
-/** Hands over a loaded depth map, for the caller to close; it is fetched afresh when it is next needed. */
+function close({ map, mesh }: Depth) {
+  free(map)
+  free(mesh)
+}
+
+/** Hands over a loaded depth map, for the caller to upload; it is fetched afresh when it is next needed. */
 export function takeDepth(url: string) {
   const map = depths.get(url)
   depths.delete(url)
@@ -186,5 +195,8 @@ export function takeDepth(url: string) {
 
 /** Lets go of these layers' depth maps that no one has taken. */
 export function dropDepths(layers: Layer[]) {
-  for (const { depth } of layers) if (depth) takeDepth(depth.url)?.close()
+  for (const { depth } of layers) {
+    const held = depth && takeDepth(depth.url)
+    if (held) close(held)
+  }
 }

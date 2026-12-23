@@ -5,17 +5,20 @@ import type { Engine } from '../src/engine.ts'
 import { createResidency } from '../src/residency.ts'
 import { WORLDS } from '../src/worlds.ts'
 
-/** An engine with everything painted already but the `missing` worlds, which records the crops each world is left with and the themes the first one loses. */
-function painted(missing: number[] = []) {
-  const crops = new Map<number, number>(), lost: string[] = []
+/** An engine with everything painted already but the `missing` worlds, which records the crops each world is left with and how often it was settled. */
+function painted(missing: number[] = [], more = {}) {
+  const crops = new Map<number, number>(), count = { settled: 0 }
   const engine = {
     layout: () => {},
-    shaped: () => false,
+    shapeless: () => [],
+    flatten: () => {},
+    release: () => {},
+    settle: () => { count.settled++ },
     stale: (i: number) => missing.includes(i),
-    release: (i: number, theme: string) => { if (!i) lost.push(theme) },
     trim: (i: number, _theme: string, _sharpness: number, e: number) => { crops.set(i, e) },
+    ...more,
   }
-  return { crops, lost, residency: createResidency(engine as unknown as Engine, WORLDS, 'night', 0, () => {}) }
+  return { crops, count, residency: createResidency(engine as unknown as Engine, WORLDS, 'night', 0, () => {}) }
 }
 
 test('a world kept for two reasons has the crops asked for first', () => {
@@ -53,17 +56,37 @@ test('a world that fails to load does not hold up the next ones', async () => {
   assert.ok(crops.has(5))
 })
 
-test('the theme that shows is not let go while the view is to switch back from it', async () => {
-  const { lost, residency } = painted()
+test('a theme that has spread does not have the other let go while the view is to switch back to that', async () => {
+  const { count, residency } = painted()
   residency.relayout()
   void residency.switchTo('day')
   void residency.switchTo('night') // pressed again as day spreads
   await settled()
-  lost.length = 0
   residency.settle('day')
-  await settled()
-  assert.deepEqual(lost, [])
+  assert.equal(count.settled, 0)
   residency.settle('night')
+  assert.equal(count.settled, 1)
+})
+
+test('a new theme may spread once the world on screen shows in it, but the first view opens only once that is sharp', async () => {
+  Object.assign(globalThis, {
+    document: { createElement: () => ({}) },
+    fetch: async () => ({ ok: true, blob: async () => null }),
+    createImageBitmap: async () => ({ height: 1, close: () => {} }),
+  })
+  let done = 0 // of the three textures a world has here, the first of them all of it, but soft
+  const at = { first: 0, switched: 0 }
+  const { residency } = painted([], {
+    stale: (_i: number, _theme: string, sharpness: number) => done < (sharpness === 1 ? 3 : 1),
+    paint: async () => done < 3 && ++done > 0,
+  })
+  void residency.ready.then(() => { at.first = done })
+  residency.relayout()
   await settled()
-  assert.deepEqual(lost, ['day'])
+  assert.equal(at.first, 3)
+  done = 0
+  void residency.switchTo('day').then(() => { at.switched = done })
+  await settled()
+  assert.equal(done, 3)
+  assert.ok(at.switched < 3, `it waited for ${at.switched}`)
 })

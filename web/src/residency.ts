@@ -10,6 +10,7 @@ import type { Theme, World } from './worlds.ts'
 export type Keep = [world: number, sharpness: number, crops: number]
 
 const RETRY = 4000 // milliseconds before trying a failed world again
+const SOFT = 0.5 // how sharp the world on screen must be for a new theme to spread over it; the rest follows as it does
 const THEMES: Theme[] = ['day', 'night']
 
 /** Starts with world `first` on screen; `painted` is called whenever something new can be drawn. */
@@ -17,59 +18,56 @@ export function createResidency(engine: Engine, worlds: World[], theme: Theme, f
   const n = worlds.length
   let world = first, sized = false, again = false, failed = false, running: Promise<void> | null = null
   let replan = () => {} // cuts short the download a pass is waiting on, or the wait after one failed
-  let themes: Theme[] = [theme] // the theme on screen first, then one fading out
   let settled: () => void = () => {}
   const firstPaint = new Promise<void>((resolve) => { settled = resolve })
   let switching: { theme: Theme; shown: () => void } | null = null // a theme switch waiting for the world on screen
   let wanted = new Map([[first, { sharpness: 1, crops: 0 }]]) // by world, most urgent first
 
-  /** World i is painted in theme t: the first paint, or a theme switch, may go ahead once that is the world on screen. */
-  function reached(i: number, t: Theme) {
+  /** Some of world i is painted in theme t: if it is the world on screen, a theme switch may go ahead once it all shows, and the first paint once it is as sharp as it should be. */
+  function reached(i: number, t: Theme, sharpness: number, crops: number) {
     if (i !== world) return
-    settled()
-    if (switching?.theme === t) {
+    if (switching?.theme === t && !engine.stale(i, t, Math.min(sharpness, SOFT), -1)) {
       switching.shown()
       switching = null
     }
+    if (!engine.stale(i, t, sharpness, crops)) settled()
   }
 
   /** One pass over the worlds to keep; stops early when the camera moves on. */
   async function pass() {
-    const keep = wanted
+    const keep = wanted, t = theme
     // Let go first: a warp through many worlds cuts passes short and must not stack them up.
     for (let i = 0; i < n; i++) {
-      for (const t of THEMES) if (!keep.has(i) || !themes.includes(t)) engine.release(i, t)
-      if (!keep.has(i)) dropDepths(worlds[i].layers)
+      if (keep.has(i)) continue
+      for (const th of THEMES) engine.release(i, th)
+      engine.flatten(i)
+      dropDepths(worlds[i].layers)
     }
     for (const [i, { sharpness, crops }] of keep) {
-      for (const t of themes) {
-        engine.trim(i, t, sharpness, crops)
-        if (!engine.stale(i, t, sharpness, crops)) {
-          reached(i, t)
-          continue
+      engine.trim(i, t, sharpness, crops)
+      reached(i, t, sharpness, crops)
+      if (!engine.stale(i, t, sharpness, crops)) continue
+      const layers = worlds[i].layers, around = worlds[i].exits[crops]?.name ?? ''
+      try {
+        const loading = load(layers, t, around, engine.shapeless(i)), loaded = loading.then(() => true)
+        loaded.catch(() => {}) // a failure is caught below, or after it was left behind
+        const moved = new Promise<boolean>((resolve) => { replan = () => resolve(false) })
+        if (!(await Promise.race([loaded, moved]))) {
+          // the camera moved on (or the theme changed) mid-download: plan again, and let this one finish on its own
+          void loading.catch(() => {}).finally(() => unload(layers, t, around))
+          return
         }
-        const layers = worlds[i].layers, around = worlds[i].exits[crops]?.name ?? ''
-        try {
-          const loading = load(layers, t, around, engine.shaped(i)), loaded = loading.then(() => true)
-          loaded.catch(() => {}) // a failure is caught below, or after it was left behind
-          const moved = new Promise<boolean>((resolve) => { replan = () => resolve(false) })
-          if (!(await Promise.race([loaded, moved]))) {
-            // the camera moved on (or the theme changed) mid-download: plan again, and let this one finish on its own
-            void loading.catch(() => {}).finally(() => unload(layers, t, around))
-            return
-          }
-          while (await engine.paint(i, t, sharpness, crops)) {
-            painted()
-            if (again) break // the camera moved on: plan again (what is painted stays painted)
-          }
-          if (!again && !engine.stale(i, t, sharpness, crops)) reached(i, t) // stale still if the GPU context was lost
-        } catch {
-          failed = true // a fetch failed (offline, say): try again on the next pass
+        while (await engine.paint(i, t, sharpness, crops)) {
+          painted()
+          reached(i, t, sharpness, crops)
+          if (again) break // the camera moved on: plan again (what is painted stays painted)
         }
-        unload(layers, t, around)
-        painted()
-        if (again) return
+      } catch {
+        failed = true // a fetch failed (offline, say): try again on the next pass
       }
+      unload(layers, t, around)
+      painted()
+      if (again) return
     }
   }
 
@@ -119,22 +117,19 @@ export function createResidency(engine: Engine, worlds: World[], theme: Theme, f
       run()
     },
     /**
-     * Paints the worlds around the camera in a new theme, keeping the old one to fade from. Resolves
-     * once the world on screen is painted in it; the others follow behind (their portals stay shut
-     * until they are).
+     * Paints the worlds around the camera in a new theme. Resolves once the one on screen can show in
+     * it; the others follow behind, and show in the old theme until they can.
      */
     switchTo(t: Theme) {
-      themes = [t, themes[0]]
+      theme = t
       switching?.shown() // a switch overtaken by another goes no further (see main.ts)
       const shown = new Promise<void>((resolve) => { switching = { theme: t, shown: resolve } })
       run()
       return shown
     },
-    /** Only theme t shows now: the other goes, unless the view is to switch back to it. */
+    /** The view shows in theme t now: the other goes, unless it is to switch back to that. */
     settle(t: Theme) {
-      if (t !== themes[0]) return
-      themes = [t]
-      run()
+      if (t === theme) engine.settle()
     },
   }
 }
