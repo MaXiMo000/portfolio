@@ -36,6 +36,18 @@ test('a swipe looks at the next opening over once it is let go far enough along'
   assert.ok(settle(gaze) < -2.05, 'though the lens gives a little')
 })
 
+test('the lens sets off gently and does not swing past what it turns to', () => {
+  const gaze = look(), steps: number[] = []
+  gaze.look(0, 2)
+  for (let i = 0; i < 60; i++) {
+    const from = gaze.turn.x
+    gaze.update(0, 0, 1 / 60, 0, false)
+    steps.push(from - gaze.turn.x)
+  }
+  assert.ok(steps[0] < 0.4 * Math.max(...steps), 'the first frame is not the fastest')
+  assert.ok(Math.min(...steps) >= 0)
+})
+
 test('a swipe that is broken off leaves the view as it was', () => {
   const gaze = look()
   gaze.swipe(0, 0.8, false)
