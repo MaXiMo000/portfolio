@@ -67,7 +67,7 @@ ok('every case study is checked', stories.length === 8)
 // Every project must be reachable.
 const DESTINATIONS = [
   'snazzlebop.com', 'sonar-sleep.onrender.com', 'petri-kz0k.onrender.com', 'labledger-web.onrender.com',
-  'github.com/MaXiMo000/arcanum', 'maximo000.github.io/firedrill', 'aninest-frontend.onrender.com',
+  'maximo000.github.io/arcanum', 'maximo000.github.io/firedrill', 'aninest-frontend.onrender.com',
   'maximo000.github.io/invariant', 'maximo000.github.io/carabiner', 'github.com/MaXiMo000/escrow',
   'github.com/MaXiMo000/drift', 'github.com/MaXiMo000/parity', 'github.com/MaXiMo000/playhead',
   'quiz-app-cp2h.onrender.com', 'github.com/MaXiMo000/toss', 'github.com/MaXiMo000/strata', 'github.com/MaXiMo000/tidewatch',

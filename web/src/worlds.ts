@@ -160,10 +160,10 @@ const ENTRIES: Entry[] = [
       ],
       story: {
         shots: [
-          { src: '/case/sonar-sleep/tonight.webp', w: 296, h: 640, alt: 'The Tonight screen on a phone: a Begin night button, the wake alarm and a checklist before sleep' },
-          { src: '/case/sonar-sleep/breathe.webp', w: 296, h: 640, alt: 'The Breathe screen: guided breathing patterns, with an option to follow your real breathing with sonar' },
+          { src: '/case/sonar-sleep/first-screen.webp', w: 296, h: 640, alt: 'The first screen on a phone: the tracker locked onto a simulated sleeper 0.77 m away, breathing 15 times a minute' },
+          { src: '/case/sonar-sleep/report.webp', w: 296, h: 640, alt: 'The report of a made-up sample night: 0.7 breathing dips an hour, the average rate and the rate through the night' },
         ],
-        problem: 'A contact-free breathing monitor for general wellness: the phone’s own speaker sends inaudible sonar and measures chest movement overnight, with no wearable, no camera and no app store. It is not a medical device.',
+        problem: 'A contact-free breathing monitor for general wellness: the phone’s own speaker sends inaudible sonar and measures chest movement overnight, with no wearable, no camera and no app store. The first screen shows its tracker following a simulated sleeper before anything asks for a microphone. It is not a medical device.',
         how: [
           'An AudioWorklet plays 18–22 kHz chirps; each microphone frame is mixed with the chirp and Fourier-transformed into range bins about 4.3 cm wide.',
           'The tracker picks the range bin with the strongest breathing motion, fits a circle to its phase trajectory and turns phase into millimeters of chest movement.',
@@ -231,9 +231,9 @@ const ENTRIES: Entry[] = [
       story: {
         shots: [
           { src: '/case/labledger/results.webp', w: 1024, h: 640, alt: 'The results page for a sample patient: each test under its standard name, its latest value against its range' },
-          { src: '/case/labledger/review.webp', w: 1024, h: 640, alt: 'The review queue: a creatinine result LabLedger would not accept alone, with ranked LOINC codes to confirm' },
+          { src: '/case/labledger/review.webp', w: 1024, h: 640, alt: 'The review queue: a sodium result LabLedger would not accept alone, with the LOINC code it suggests to confirm' },
         ],
-        problem: 'Lab results from different laboratories use different names and units, so one test’s history is scattered across PDFs. LabLedger reads the reports, maps every result to its standard LOINC code and charts it over time; anything uncertain goes to a person.',
+        problem: 'Lab results from different laboratories use different names and units, so one test’s history is scattered across PDFs. LabLedger reads the reports, maps every result to its standard LOINC code and charts it over time; anything uncertain goes to a person. The demo opens with no account and no server to wait for: it is the pipeline’s own answers for six generated reports, saved with the site.',
         how: [
           'A six-stage cascade, from a confirmed alias through curated names and fuzzy matching to an LLM that may only pick from a numbered list of candidates.',
           'Units convert only through a hand-audited table per code, and critical-limit flags have three states, so an unchecked result never reads as an all-clear.',
@@ -246,7 +246,7 @@ const ENTRIES: Entry[] = [
         ],
         stack: ['Python', 'FastAPI', 'MongoDB', 'Redis', 'React', 'Gemini'],
       },
-      links: [{ label: 'Try the demo', href: 'https://labledger-web.onrender.com' }, { label: 'Code', href: 'https://github.com/MaXiMo000/LabLedger' }],
+      links: [{ label: 'Try the demo', href: 'https://labledger-web.onrender.com/demo' }, { label: 'Code', href: 'https://github.com/MaXiMo000/LabLedger' }],
     },
   },
   {
@@ -258,29 +258,29 @@ const ENTRIES: Entry[] = [
     motes: { kind: 'rise', count: 150, size: 0.0034, speed: 0.05, twinkle: 0.6, light: 1, colors: { day: ['#c9c0ffb0', '#ffffffa0'], night: ['#a99bffe0', '#d6ceffc0', '#7f6bffd0'] } },
     panel: {
       title: 'arcanum',
-      line: 'A relational database written from scratch, with a live view of everything happening inside it.',
+      line: 'A relational database written from scratch. It runs in your browser tab, with a live view of everything happening inside it.',
       proof: [
         'Power is cut at random moments across 60 seeded runs, some in the middle of recovery, and every run must come back intact.',
         '122 hand-written and 400 random queries must return exactly what SQLite returns, and a thousand random interleavings must each match a serial order.',
       ],
       story: {
         shots: [
-          { src: '/case/arcanum/demo.webp', w: 960, h: 600, still: '/case/arcanum/demo-still.webp', alt: 'arcanum’s web demo: inserts split a B+tree leaf as you watch, then Pull the plug kills the engine mid-write and recovery replays the log' },
+          { src: '/case/arcanum/demo.webp', w: 960, h: 600, still: '/case/arcanum/demo-still.webp', alt: 'arcanum in a browser tab: five new rows split a B+tree leaf, then Pull the plug stops the engine mid-write and a count shows every saved row came back' },
         ],
         problem: 'Databases are black boxes to most people who use them. arcanum is a relational database written from scratch in pure Python, built so you can watch it work: every internal step is an event, streamed to a live view.',
         how: [
           'Its own pager, B+tree, SQL parser, cost-based optimizer, executor, write-ahead log and crash recovery, with no SQLite or Postgres underneath.',
           'Multi-version concurrency with snapshots, lock waits and deadlock detection; serializable transactions run on serializable snapshot isolation.',
-          'The web demo can pull the plug mid-write, and recovery replays the write-ahead log to bring back every acknowledged commit.',
+          'It runs in the visitor’s own tab with no server: Python compiled to WebAssembly, in a Web Worker, on the browser’s private file system. Pull the plug and it stops dead mid-write; a fresh worker replays the log and brings back every acknowledged commit.',
         ],
         stats: [
           { value: '60', label: 'seeded runs of random power cuts' },
           { value: '1,000', label: 'random interleavings checked serializable' },
-          { value: '400', label: 'random queries checked against SQLite' },
+          { value: '2.5 s', label: 'from a cold load to the first query, on a laptop' },
         ],
-        stack: ['Python', 'FastAPI', 'WebSockets', 'React', 'TypeScript', 'three.js'],
+        stack: ['Python', 'WebAssembly', 'FastAPI', 'React', 'TypeScript', 'three.js'],
       },
-      links: [{ label: 'Code', href: 'https://github.com/MaXiMo000/arcanum' }],
+      links: [{ label: 'Try it', href: 'https://maximo000.github.io/arcanum/' }, { label: 'Code', href: 'https://github.com/MaXiMo000/arcanum' }],
     },
   },
   {
@@ -333,14 +333,14 @@ const ENTRIES: Entry[] = [
       ],
       story: {
         shots: [
-          { src: '/case/aninest/home.webp', w: 1024, h: 640, alt: 'AniNest’s home page: a featured title, today’s airing schedule and what is trending' },
+          { src: '/case/aninest/home.webp', w: 1024, h: 640, alt: 'AniNest’s home page: free episodes, today’s puzzle and search by vibe, above a featured title that is airing now' },
           { src: '/case/aninest/games.webp', w: 1024, h: 640, alt: 'The Game Zone: daily puzzles and streak games built from AniNest’s own data' },
         ],
         problem: 'A home base for anime and manga fans: discover and track what you watch and read, write reviews, watch official free episodes, play games, and hear about new episodes and chapters. It leans on outside data services that go down.',
         how: [
           'No framework on either side: a Vite single-page app in plain JavaScript and an Express API on SQLite; only the server talks to outside services.',
           'Every outside call goes through one helper with an 8-second timeout and a breaker per host that stops calling for 30 s after five failures in a row.',
-          'A cache keeps the last good copy of pages and rankings, served when a service is down, or after 1.5 s when it is slow.',
+          'A cache keeps the last good copy of pages and rankings, served when a service is down, or after 1.5 s when it is slow. The home page carries a saved copy of its own, so it opens while the server is still waking.',
         ],
         stats: [
           { value: '88.3%', label: 'requests answered with every provider hanging' },

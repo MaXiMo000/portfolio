@@ -14,7 +14,7 @@ leads back to the first.
 | 3 | [sonar-sleep](https://sonar-sleep.onrender.com): a bedroom at night | the glass of water |
 | 4 | [petri](https://petri-kz0k.onrender.com): a sunlit rock pool | a rising bubble |
 | 5 | [LabLedger](https://labledger-web.onrender.com): a lab after hours | the glowing flask |
-| 6 | [arcanum](https://github.com/MaXiMo000/arcanum): an archive vault | the keyhole |
+| 6 | [arcanum](https://maximo000.github.io/arcanum/): an archive vault | the keyhole |
 | 7 | [firedrill](https://maximo000.github.io/firedrill/): a backup restore hall | the restore chamber's porthole |
 | 8 | [AniNest](https://aninest-frontend.onrender.com): a night market | the middle lantern |
 | 9 | The proof tools: a workshop | the magnifier's lens |
