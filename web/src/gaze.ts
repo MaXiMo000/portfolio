@@ -8,7 +8,7 @@ import type { Engine } from './engine.ts'
 const TARGET = 22 // px: the least half size of an opening to a pointer, as some doors are small and fingers are not exact
 const HOLD = 16 // px beyond its edge an open door stays under the pointer, as the view moves a little with it
 const SWIPE = 0.3 // share of the way a swipe must go for the view to look at the next opening over once it is let go
-const TURN = 7 // how fast the lens turns, 1/s
+const TURN = 14 // how fast the lens turns: the rate of its spring, 1/s
 const GIVE = 0.12 // how far it gives, in NDC, to a swipe towards nothing
 // A glance: after so many ms at rest, for so long and by this share of the way to what is furthest
 // to the side, in the first few worlds, until someone has looked round.
@@ -17,6 +17,7 @@ const GLANCE_AFTER = 2600, GLANCE = 2400, GLANCE_BY = 0.35, GLANCES = 3
 /** Follows the gaze through the worlds `engine` draws. Openings go by their exit, worlds by their index k on the path. */
 export function createGaze(engine: Pick<Engine, 'doors' | 'turnTo'>, reduced: boolean) {
   const turn: Aim = { x: 0, y: 0 } // how far the lens is turned (see camera.ts viewAt)
+  const pace: Aim = { x: 0, y: 0 } // and how fast it is turning, per second
   let at = 0, opening = 0 // the opening looked at, in world(at)
   let to = -1, share = 0, way = 0 // a swipe: the opening it goes towards (-1: none that way), how much of the way, and in which direction
   let turned = 0 // the k the turn belongs to
@@ -30,6 +31,13 @@ export function createGaze(engine: Pick<Engine, 'doors' | 'turnTo'>, reduced: bo
     at = k
     opening = e
     share = 0
+  }
+
+  /** Turns the lens along one axis for dt seconds, as a critically damped spring: no jerk as it sets off, no wobble as it stops. */
+  function ease(axis: 'x' | 'y', goal: number, dt: number) {
+    const off = turn[axis] - goal, push = (pace[axis] + TURN * off) * dt, left = Math.exp(-dt * TURN)
+    turn[axis] = goal + (off + push) * left
+    pace[axis] = (pace[axis] - TURN * push) * left
   }
 
   /** The next opening after opening e to the right (side 1) or left (-1), or -1. */
@@ -94,7 +102,7 @@ export function createGaze(engine: Pick<Engine, 'doors' | 'turnTo'>, reduced: bo
      */
     update(k: number, i: number, dt: number, rested: number, leaving: boolean) {
       if (k !== turned) { // each world starts straight ahead, and what was looked at in the last one is forgotten
-        turn.x = turn.y = 0
+        turn.x = turn.y = pace.x = pace.y = 0
         if (at !== k) look(k, 0)
         turned = k
       }
@@ -106,10 +114,14 @@ export function createGaze(engine: Pick<Engine, 'doors' | 'turnTo'>, reduced: bo
         x += (b.x - a.x) * aside
         y += (b.y - a.y) * aside
       } else x -= way * GIVE * share
-      const w = reduced ? 1 : 1 - Math.exp(-dt * TURN)
-      turn.x += (x - turn.x) * w
-      turn.y += (y - turn.y) * w
-      return Math.abs(x - turn.x) + Math.abs(y - turn.y) > 1e-4
+      if (reduced) {
+        turn.x = x
+        turn.y = y
+        return false
+      }
+      ease('x', x, dt)
+      ease('y', y, dt)
+      return Math.abs(x - turn.x) + Math.abs(y - turn.y) + Math.abs(pace.x) + Math.abs(pace.y) > 1e-4
     },
   }
 }
